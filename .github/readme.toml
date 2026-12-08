@@ -1,0 +1,22 @@
+# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+name = "agent-checks"
+promise = "Check only the lines a change adds for what coding agents get wrong, and fail with a message that tells the agent what to fix."
+kind = "tool"
+tags = ["Python 3.11+", "CLI", "GitHub Action", "Claude Code hook"]
+# Lines of the same real run (docs/demo.md), cut to the outcome; the demo card below quotes it in full.
+specimen = [
+  "$ agent-checks check --staged",
+  "agent-checks: 2 problems in the lines this change adds.",
+  "  sample.py:3  | @pytest.mark.skip",
+  "  sample.py:10  | except Exception:",
+  "exit 1",
+]
+
+[demo]
+title = "agent-checks check --staged: two problems, then none"
+transcript = "docs/demo.md"
+show = "7-23"
+cols = 84
+
+[quickstart]
+image = "python:3.13"
