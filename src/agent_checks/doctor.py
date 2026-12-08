@@ -34,25 +34,26 @@ def redact(text: str, home: str | None = None) -> str:
     return text
 
 
-def _commit() -> str:
-    """The commit the install was built from: pip/uv record it for a git install; a source checkout answers git itself."""
+def _recorded_commit() -> str | None:
     try:
         direct = metadata.distribution("agent-checks").read_text("direct_url.json")
-        if direct:
-            commit = json.loads(direct).get("vcs_info", {}).get("commit_id")
-            if commit:
-                return str(commit)[:12]
+        commit = json.loads(direct).get("vcs_info", {}).get("commit_id") if direct else None
     except (metadata.PackageNotFoundError, ValueError, OSError):
-        # a source checkout or an unreadable record: fall through to asking git, then to "unknown"
-        pass
+        return None  # a source checkout or an unreadable record: the caller asks git instead
+    return str(commit)[:12] if commit else None
+
+
+def _git_commit() -> str | None:
     try:
         out = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=Path(__file__).resolve().parent, capture_output=True, text=True, check=False)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
     except OSError:
-        # no git on PATH: the report says "unknown" and the git check reports the missing tool
-        pass
-    return "unknown"
+        return None  # no git on PATH: the git check reports the missing tool
+    return out.stdout.strip() or None if out.returncode == 0 else None
+
+
+def _commit() -> str:
+    """The commit the install was built from: pip/uv record it for a git install; a source checkout answers git itself."""
+    return _recorded_commit() or _git_commit() or "unknown"
 
 
 def _tool_version(path: str) -> str:
