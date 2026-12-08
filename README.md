@@ -124,6 +124,7 @@ the raw-SQL rule start as `warn`.
 
 ## Docs
 
+- [Guide](https://hrabovskyi.online/projects/agent-checks/docs/): install, hooks, CI, configuration and troubleshooting.
 - [docs/rules.md](docs/rules.md): every rule, its scope and whether a marker can allow it, plus the
   config file.
 - [templates/](templates): copyable scaffolds that are not diff checks: NuGet and `Directory.Build.props`
