@@ -20,7 +20,6 @@ export PATH=/usr/local/bin:/usr/bin:/bin
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME PIP_INDEX_URL PIP_REQUIRE_VIRTUALENV
 
 command -v curl >/dev/null || fail "curl is required on the machine"
-command -v python3 >/dev/null || fail "python3 is required on the machine"
 command -v git >/dev/null || fail "git is required on the machine"
 
 auth=()
@@ -41,8 +40,19 @@ tag=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$work/latest.json" | head -n
 echo "latest: $tag"
 
 echo "== virtualenv"
-python3 -m venv "$work/venv" || fail "python3 -m venv failed (is the venv module installed?)"
-pip="$work/venv/bin/pip"
+# The README asks for Python 3.11 or later. Use the machine's own python3 when it can make a virtualenv; a bare machine has none, so
+# fall back to uv, which fetches a suitable Python itself (the route the README's `uv tool install` takes too).
+pip_install() { "$work/venv/bin/pip" install --quiet "$@"; }
+if command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' && python3 -m venv "$work/venv" 2>/dev/null; then
+  echo "python: $(python3 --version)"
+else
+  rm -rf "$work/venv"
+  echo "no usable python3 (3.11 or later with venv); bootstrapping uv"
+  curl -fsSL https://astral.sh/uv/install.sh -o "$work/uv-install.sh" || fail "could not download the uv installer"
+  UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR="$HOME/.local/bin" sh "$work/uv-install.sh" >/dev/null || fail "the uv installer failed"
+  export PATH="$HOME/.local/bin:$PATH"
+  uv venv --quiet --seed "$work/venv" || fail "uv could not create a virtualenv"
+fi
 
 wheel_url=$(sed -n 's/.*"browser_download_url": *"\([^"]*\.whl\)".*/\1/p' "$work/latest.json" | head -n 1)
 if [ -n "$wheel_url" ]; then
@@ -53,10 +63,10 @@ if [ -n "$wheel_url" ]; then
   curl -fsSL "https://github.com/$repo/releases/download/$tag/SHA256SUMS" -o "$work/dl/SHA256SUMS" \
     || fail "release $tag has a wheel but no SHA256SUMS"
   (cd "$work/dl" && grep -F "$wheel_name" SHA256SUMS | sha256sum -c -) || fail "checksum of $wheel_name does not match SHA256SUMS"
-  "$pip" install --quiet "$work/dl/$wheel_name" || fail "pip could not install $wheel_name"
+  pip_install "$work/dl/$wheel_name" || fail "pip could not install $wheel_name"
 else
   echo "== install the source archive of $tag (the release has no wheel)"
-  "$pip" install --quiet "https://github.com/$repo/archive/refs/tags/$tag.tar.gz" || fail "pip could not install the archive of $tag"
+  pip_install "https://github.com/$repo/archive/refs/tags/$tag.tar.gz" || fail "pip could not install the archive of $tag"
 fi
 export PATH="$work/venv/bin:$PATH"
 command -v "$binary" >/dev/null || fail "$binary is not on PATH after install"
