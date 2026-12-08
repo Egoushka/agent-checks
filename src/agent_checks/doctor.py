@@ -43,12 +43,14 @@ def _commit() -> str:
             if commit:
                 return str(commit)[:12]
     except (metadata.PackageNotFoundError, ValueError, OSError):
+        # a source checkout or an unreadable record: fall through to asking git, then to "unknown"
         pass
     try:
         out = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=Path(__file__).resolve().parent, capture_output=True, text=True, check=False)
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
     except OSError:
+        # no git on PATH: the report says "unknown" and the git check reports the missing tool
         pass
     return "unknown"
 
