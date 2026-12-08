@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("-n", type=int, default=40, metavar="N", help="non-merge commits per repo (default: 40)")
     k.add_argument("--format", choices=["text", "json"], default="text")
 
-    sub.add_parser("doctor", help="show which tools are installed")
+    sub.add_parser("doctor", help="print a redacted, paste-able report (tool, platform, settings, checks) for a bug report; sends nothing")
 
     a = ap.parse_args(argv)
     try:
@@ -462,15 +462,9 @@ def render_candidates(results: dict[str, candidates.RuleReplay], commits: int, r
 
 
 def cmd_doctor(a) -> int:
-    from .engine import tool
+    from . import doctor
 
-    ok = True
-    for name, need in (("git", True), ("ast-grep", True), ("typos", True), ("ruff", False), ("shellcheck", False), ("betterleaks", False), ("zizmor", False), ("lefthook", False)):
-        path = tool(name) or (tool("sg") if name == "ast-grep" else None)
-        mark = "ok " if path else ("MISSING" if need else "absent")
-        ok &= bool(path) or not need
-        print(f"{mark:8} {name:11} {path or ''}")
-    return 0 if ok else 1
+    return doctor.run()
 
 
 if __name__ == "__main__":
