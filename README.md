@@ -79,6 +79,10 @@ cd your-repo && agent-checks install        # writes lefthook.yml and .agent-che
 agent-checks check                          # what you have staged, or the working tree against HEAD
 ```
 
+`agent-checks doctor` prints one paste-able report (version, platform, which settings are set, which tools are found) for a bug
+report. It redacts home paths, tokens and private addresses, shows setting names only, and sends nothing anywhere; it exits 1 when a
+required tool is missing. Each release also attaches its wheel and `SHA256SUMS`, so `pip install` of that wheel works too.
+
 In CI, on pull requests (check out at least two commits so the base is present):
 
 ```yaml
