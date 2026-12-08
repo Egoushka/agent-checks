@@ -16,7 +16,7 @@ specimen = [
 title = "agent-checks check --staged: two problems, then none"
 transcript = "docs/demo.md"
 show = "7-23"
-cols = 84
+cols = 64
 
 [quickstart]
 image = "python:3.13"
