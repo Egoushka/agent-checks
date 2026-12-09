@@ -28,7 +28,7 @@ never blocks new work.
 
 <sub>One real run of the quickstart commands, kept in <a href="docs/demo.md">docs/demo.md</a>: a skipped test and an empty catch fail with exit 1, then the fixed file passes.</sub>
 
-## Quickstart
+## Install
 
 You need Python 3.11 or later and git; nothing else is installed by hand, because the checkers (ast-grep, typos, ruff)
 ship as wheels with the package. This makes a throwaway repository, stages a file with two mistakes, watches the check
