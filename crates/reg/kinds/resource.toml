@@ -1,0 +1,14 @@
+# A resource the system spends, with the command that reads it and the lever that reduces it. No limit lives here.
+kind = "resource"
+rows = "array"          # rows are [[<key>]] entries with an id field
+key = "resource"
+id = "id"
+unique = true
+fields = ["id", "class", "unit", "read", "reader", "needs", "lever", "mover", "history", "missing", "top_missing"]
+required = ["id", "class", "unit", "read", "reader", "lever", "mover", "history"]
+
+[[when]]
+field = "reader"
+equals = "unknown"
+require = ["missing"]
+message = "reader is unknown but `missing` does not name the measurement"

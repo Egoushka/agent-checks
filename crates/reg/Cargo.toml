@@ -1,0 +1,19 @@
+[package]
+name = "reg"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Check TOML registries against kind definitions that are themselves data"
+publish = false
+
+[dependencies]
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+serde_json = "1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

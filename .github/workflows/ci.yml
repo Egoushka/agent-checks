@@ -31,6 +31,20 @@ jobs:
       - if: matrix.python == '3.13' && github.event_name == 'pull_request'
         run: agent-checks diffcover --base auto --report-only --format github
       - run: ruff check src tests
+  reg:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork || github.event.pull_request.user.type == 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: crates/reg
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
   verify-record-action:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork || github.event.pull_request.user.type == 'Bot'
     runs-on: ubuntu-latest
