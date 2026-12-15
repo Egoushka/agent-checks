@@ -14,3 +14,10 @@ updates:
     groups:
       all:
         patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: "/crates/reg"
+    schedule:
+      interval: weekly
+    groups:
+      all:
+        patterns: ["*"]

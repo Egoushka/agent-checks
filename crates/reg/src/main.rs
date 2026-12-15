@@ -42,23 +42,31 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     match verb.as_str() {
         "check" => {
-            let mut bad = 0;
+            // A file that cannot load must not hide the problems of the others: check them all, then exit 2.
+            let (mut bad, mut broken) = (0, 0);
             for pair in rest {
-                let (kind, table, file) = load(dir, pair)?;
+                let (kind, table, file) = match load(dir, pair) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        eprintln!("reg: {e}");
+                        broken += 1;
+                        continue;
+                    }
+                };
                 for p in check::check(&kind, &table) {
                     println!("{file}: {p}");
                     bad += 1;
                 }
             }
-            Ok(if bad == 0 {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
+            Ok(match (broken, bad) {
+                (0, 0) => ExitCode::SUCCESS,
+                (0, _) => ExitCode::FAILURE,
+                _ => ExitCode::from(2),
             })
         }
         "get" if rest.len() == 2 => {
             let (kind, table, file) = load(dir, &rest[0])?;
-            let rows = check::rows(&kind, &table)?;
+            let (rows, _) = check::rows(&kind, &table);
             let (_, row) = rows
                 .into_iter()
                 .find(|(id, _)| *id == rest[1])

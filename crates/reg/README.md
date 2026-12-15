@@ -20,6 +20,7 @@ argument or an unreadable file).
 | `key` | the top-level key that holds the rows |
 | `id` | for `array`: the field holding the id (default `id`) |
 | `unique` | `true` fails a repeated id |
+| `optional` | `true` lets a file have no rows of this kind; otherwise a missing key is a problem |
 | `fields` | the closed list of allowed fields; leave it out to allow any |
 | `required` | fields that must be present and, for strings, not blank |
 | `[enum]` | `field = ["A", "B"]`: allowed values of a string field |

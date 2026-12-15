@@ -35,6 +35,7 @@ pub struct Kind {
     pub key: String,
     pub id: String,
     pub unique: bool,
+    pub optional: bool,
     pub fields: Option<Vec<String>>,
     pub required: Vec<String>,
     pub enums: BTreeMap<String, Vec<String>>,
@@ -43,8 +44,26 @@ pub struct Kind {
 }
 
 const KIND_KEYS: &[&str] = &[
-    "kind", "rows", "key", "id", "unique", "fields", "required", "enum", "when", "section",
+    "kind", "rows", "key", "id", "unique", "optional", "fields", "required", "enum", "when",
+    "section",
 ];
+const WHEN_KEYS: &[&str] = &["field", "equals", "require", "present", "forbid", "message"];
+const SECTION_KEYS: &[&str] = &["key", "require", "message"];
+
+fn known(t: &Table, keys: &[&str], at: &str) -> Result<(), String> {
+    match t.keys().find(|k| !keys.contains(&k.as_str())) {
+        Some(k) => Err(format!("{at}: unknown key `{k}`")),
+        None => Ok(()),
+    }
+}
+
+fn flag(t: &Table, k: &str, at: &str) -> Result<bool, String> {
+    match t.get(k) {
+        None => Ok(false),
+        Some(Value::Boolean(b)) => Ok(*b),
+        Some(_) => Err(format!("{at}: `{k}` must be true or false")),
+    }
+}
 
 fn strings(t: &Table, k: &str, at: &str) -> Result<Vec<String>, String> {
     match t.get(k) {
@@ -85,11 +104,7 @@ fn tables<'a>(t: &'a Table, k: &str, at: &str) -> Result<Vec<&'a Table>, String>
 impl Kind {
     pub fn parse(src: &str, at: &str) -> Result<Kind, String> {
         let t: Table = src.parse().map_err(|e| format!("{at}: {e}"))?;
-        for k in t.keys() {
-            if !KIND_KEYS.contains(&k.as_str()) {
-                return Err(format!("{at}: unknown kind key `{k}`"));
-            }
-        }
+        known(&t, KIND_KEYS, at)?;
         let rows = match string(&t, "rows", at)?.as_str() {
             "table" => Rows::Table,
             "array" => Rows::Array,
@@ -107,6 +122,13 @@ impl Kind {
         let when = tables(&t, "when", at)?
             .into_iter()
             .map(|w| {
+                known(w, WHEN_KEYS, &format!("{at}: [[when]]"))?;
+                if !["require", "present", "forbid"]
+                    .iter()
+                    .any(|k| w.contains_key(*k))
+                {
+                    return Err(format!("{at}: [[when]] needs require, present or forbid"));
+                }
                 Ok(When {
                     field: string(w, "field", at)?,
                     equals: string(w, "equals", at)?,
@@ -120,6 +142,7 @@ impl Kind {
         let sections = tables(&t, "section", at)?
             .into_iter()
             .map(|s| {
+                known(s, SECTION_KEYS, &format!("{at}: [[section]]"))?;
                 Ok(Section {
                     key: string(s, "key", at)?,
                     require: strings(s, "require", at)?,
@@ -127,15 +150,15 @@ impl Kind {
                 })
             })
             .collect::<Result<_, String>>()?;
-        Ok(Kind {
+        let kind = Kind {
             name: string(&t, "kind", at)?,
             key: string(&t, "key", at)?,
-            id: t
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or("id")
-                .to_owned(),
-            unique: t.get("unique").and_then(Value::as_bool).unwrap_or(false),
+            id: match t.get("id") {
+                None => "id".to_owned(),
+                Some(_) => string(&t, "id", at)?,
+            },
+            unique: flag(&t, "unique", at)?,
+            optional: flag(&t, "optional", at)?,
             fields: t
                 .get("fields")
                 .map(|_| strings(&t, "fields", at))
@@ -145,6 +168,32 @@ impl Kind {
             enums,
             when,
             sections,
-        })
+        };
+        kind.named_fields_exist(at)?;
+        Ok(kind)
+    }
+
+    /// With a closed field list, every field the kind names must be on it: a typo would check nothing.
+    fn named_fields_exist(&self, at: &str) -> Result<(), String> {
+        let Some(fields) = &self.fields else {
+            return Ok(());
+        };
+        let id = (self.rows == Rows::Array).then_some(&self.id);
+        let named = id
+            .into_iter()
+            .chain(&self.required)
+            .chain(self.enums.keys())
+            .chain(self.when.iter().flat_map(|w| {
+                std::iter::once(&w.field)
+                    .chain(&w.require)
+                    .chain(&w.present)
+                    .chain(&w.forbid)
+            }));
+        for f in named {
+            if !fields.contains(f) {
+                return Err(format!("{at}: `{f}` is not in fields"));
+            }
+        }
+        Ok(())
     }
 }
