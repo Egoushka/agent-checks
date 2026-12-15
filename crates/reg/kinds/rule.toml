@@ -1,0 +1,23 @@
+# An instruction for agents. It says what enforces it, or what check is still missing.
+kind = "rule"
+rows = "array"
+key = "rule"
+id = "id"
+unique = true
+fields = ["id", "text", "scope", "why", "source", "quote", "date", "enforced_by", "missing", "wrong_when", "targets", "section"]
+required = ["id", "text", "why", "source", "enforced_by"]
+
+[enum]
+source = ["owner", "agent"]
+
+[[when]]
+field = "source"
+equals = "owner"
+require = ["quote"]
+message = "an owner rule holds the owner's own words in `quote`"
+
+[[when]]
+field = "enforced_by"
+equals = "none"
+require = ["missing"]
+message = "nothing enforces this rule and `missing` does not name the check that would"

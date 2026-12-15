@@ -1,0 +1,32 @@
+# A number that may live in code: DERIVE (computed live), PHYSICAL (a fact with a source) or OWNER (set by a person).
+kind = "constant"
+rows = "table"          # rows are [<key>.<id>] tables; the id is the table key
+key = "entry"
+required = ["class", "source", "owner", "why", "wrong_when"]
+
+[enum]
+class = ["DERIVE", "PHYSICAL", "OWNER"]
+
+[[when]]
+field = "class"
+equals = "OWNER"
+require = ["quote"]
+present = ["value"]
+message = "OWNER needs the owner's quoted words and a value"
+
+[[when]]
+field = "class"
+equals = "DERIVE"
+require = ["derive", "cold"]
+message = "DERIVE needs derive and cold"
+
+[[when]]
+field = "class"
+equals = "DERIVE"
+forbid = ["value"]
+message = "DERIVE carries no value, it is computed"
+
+[[section]]
+key = "cold_start"
+require = ["rule"]
+message = "the cold-start rule is stated once, in [cold_start]"

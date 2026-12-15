@@ -1,0 +1,20 @@
+[[resource]]
+id = "cpu"
+class = "box"
+unit = "cores busy"
+read = "/proc/loadavg"
+reader = "loadavg"
+lever = "fewer parallel builds"
+mover = "the scheduler"
+history = "resources.jsonl"
+
+[[resource]]
+id = "attention"
+class = "person"
+unit = "asks per day"
+read = "the ask log"
+reader = "unknown"
+missing = "a count of asks that reached the person"
+lever = "fewer hand-backs"
+mover = "the agents"
+history = "none yet"

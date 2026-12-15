@@ -1,0 +1,16 @@
+[[rule]]
+id = "standalone-cli"
+text = "Run the forge CLI as a standalone call: no pipes or redirects."
+scope = { commands = ["forge"] }
+why = "the push guard cannot read compound forge calls"
+source = "agent"
+enforced_by = "hooks/guard.py compound_forge"
+
+[[rule]]
+id = "conclusion-first"
+text = "Conclusion first, short."
+why = "the reader decides from the first line"
+source = "owner"
+quote = "conclusion first, short"
+enforced_by = "none"
+missing = "a reply checker that flags a first sentence with no claim"

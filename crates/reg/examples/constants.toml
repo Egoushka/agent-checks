@@ -1,0 +1,28 @@
+[cold_start]
+rule = "the first sample runs unconstrained and is recorded; later values derive from the record"
+
+[entry.http_port]
+class = "PHYSICAL"
+value = 8080
+source = "https://example.com/port-registry"
+owner = "maintainer"
+why = "the service listens here"
+wrong_when = "the service log shows another port"
+
+[entry.paid_call_line]
+class = "OWNER"
+value = 1.0
+quote = "ask me before a call that costs more than this"
+source = "example instructions"
+owner = "maintainer"
+why = "above this a paid call waits for the owner"
+wrong_when = "the owner names another amount"
+
+[entry.retry_wait]
+class = "DERIVE"
+derive = "the p75 of recorded recoveries for this endpoint"
+cold = "first failure retries once with no wait and records how long recovery took"
+source = "the recovery log"
+owner = "maintainer"
+why = "waits follow how the endpoint behaves"
+wrong_when = "retries keep failing after the derived wait"
