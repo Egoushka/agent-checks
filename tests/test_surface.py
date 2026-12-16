@@ -21,4 +21,7 @@ SUBCOMMANDS = [
 
 def test_subcommands_are_the_listed_public_surface():
     sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
-    assert sorted(sub.choices) == SUBCOMMANDS
+    assert sorted(sub.choices) == SUBCOMMANDS, (
+        "the CLI subcommands changed: update SUBCOMMANDS in tests/test_surface.py on purpose, "
+        "then bump the version by the rule (a new subcommand is a minor, a removed or renamed one a major)"
+    )
