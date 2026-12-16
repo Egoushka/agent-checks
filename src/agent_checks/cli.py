@@ -21,7 +21,7 @@ FOOTER = "Fix each one at its cause, then run the same command again. Do not byp
 HOOK_FOOTER = "Fix each one at its cause in your next edit. Do not weaken the rule or move the code elsewhere to get past it."
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="agent-checks", description=__doc__)
     ap.add_argument("--version", action="version", version=f"agent-checks {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -88,7 +88,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("doctor", help="print a redacted, paste-able report (tool, platform, settings, checks) for a bug report; sends nothing")
 
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = build_parser().parse_args(argv)
     try:
         return {
             "check": cmd_check,
