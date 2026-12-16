@@ -12,11 +12,11 @@ You install the tool, stage a change with a skipped test and an empty catch, and
 You need Python 3.11 or newer (`requires-python` in [pyproject.toml](../../pyproject.toml)), git, and [uv](https://docs.astral.sh/uv/). The engines `ast-grep`, `typos` and `ruff` arrive as Python wheels, so one command installs everything the check needs.
 
 ```bash
-uv tool install git+https://github.com/Egoushka/agent-checks@v0.1.6
+uv tool install git+https://github.com/Egoushka/agent-checks@v1.0.0
 agent-checks --version
 ```
 
-The second command prints `agent-checks 0.1.6`.
+The second command prints `agent-checks 1.0.0`.
 
 > [!NOTE]
 > The package is not on PyPI yet, so `uv tool install agent-checks` does not work. Install from the git tag. To work from a clone instead, run `uv sync` in it and call `uv run agent-checks`.

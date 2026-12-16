@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - uses: Egoushka/agent-checks/change-record@v0.1.6
+      - uses: Egoushka/agent-checks/change-record@v1.0.0
 ```
 
 ## Verify the JSON form

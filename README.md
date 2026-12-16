@@ -73,7 +73,7 @@ These steps install tools or run on GitHub, so CI does not prove them. Install f
 lefthook (`brew` is one way to get the tools; any package manager that has them works):
 
 ```text
-uv tool install git+https://github.com/Egoushka/agent-checks@v0.1.6
+uv tool install git+https://github.com/Egoushka/agent-checks@v1.0.0
 brew install lefthook betterleaks zizmor    # commit-hook runner, secret scanner, workflow linter
 cd your-repo && agent-checks install        # writes lefthook.yml and .agent-checks.toml, installs the hooks
 agent-checks check                          # what you have staged, or the working tree against HEAD
@@ -88,7 +88,7 @@ In CI, on pull requests (check out at least two commits so the base is present):
 ```yaml
 - uses: actions/checkout@v7
   with: { fetch-depth: 2 }
-- uses: Egoushka/agent-checks@v0.1.6
+- uses: Egoushka/agent-checks@v1.0.0
 ```
 
 The action installs the package from its own checkout into a virtualenv and runs `agent-checks check --base auto --format github`,

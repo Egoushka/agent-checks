@@ -32,7 +32,7 @@ You run coding agents on a repository you own and want a mechanism, not a prompt
 
 ## Where it stands
 
-Version 0.1.6. It is not on PyPI or the GitHub Marketplace yet ([issue 10](https://github.com/Egoushka/agent-checks/issues/10)); install it from a git tag ([Quickstart](quickstart.md)). The change-record format is a draft (v0.1) tracked in [issue 16](https://github.com/Egoushka/agent-checks/issues/16).
+Version 1.0.0. It is not on PyPI or the GitHub Marketplace yet ([issue 10](https://github.com/Egoushka/agent-checks/issues/10)); install it from a git tag ([Quickstart](quickstart.md)). The change-record format is a draft (v0.1) tracked in [issue 16](https://github.com/Egoushka/agent-checks/issues/16).
 
 ## Where to go next
 

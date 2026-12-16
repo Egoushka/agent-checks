@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - uses: Egoushka/agent-checks@v0.1.6
+      - uses: Egoushka/agent-checks@v1.0.0
 ```
 
 `fetch-depth: 2` matters: the check needs the base commit. The action installs the tool into a virtual environment and runs `agent-checks check --base "$BASE" --format github`, so each finding becomes an annotation on the line. Its one input, `base`, defaults to `auto`: on a pull request checkout, the first parent of the merge commit.
