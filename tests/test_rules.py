@@ -211,6 +211,20 @@ def test_partial_staging_uses_index_content(repo):
     assert [f["line"] for f in hits] == [2]
 
 
+def test_a_custom_fact_attribute_is_a_test_so_a_rename_is_no_deletion_and_a_removal_is(repo):
+    def cs(*attrs):
+        return "class T {\n" + "".join(f"  [{a}]\n  public void M{i}() {{ Assert.True(F{i}()); }}\n" for i, a in enumerate(attrs)) + "}\n"
+
+    repo.write("tests/T.cs", cs("Fact", "BwrapFact", "DockerTheory"))
+    repo.commit()
+    repo.write("tests/T.cs", cs("CurlFact", "BwrapFact", "DockerTheory"))
+    repo.git("add", "-A")
+    assert "deleted-tests" not in repo.rules("--staged")
+    repo.write("tests/T.cs", cs("Fact"))
+    repo.git("add", "-A")
+    assert "deleted-tests" in repo.rules("--staged")
+
+
 def test_deleted_tests_and_env_allow(repo, monkeypatch):
     repo.write("tests/test_a.py", "def test_a():\n    assert f() == 1\n\ndef test_b():\n    assert g() == 2\n")
     repo.commit()

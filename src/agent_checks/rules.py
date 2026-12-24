@@ -421,5 +421,5 @@ ASSERT_TOKEN = re.compile(
     r"\b(Assert\.\w+|Should\(\)|\.Should\w*\(|Verify\(|Received\(|expect\s*\(|assert(?:Equals|True|False|That|NotNull|Null|Throws)\w*\s*\(|assert\s|self\.assert\w+\(|require\.\w+\(|t\.(Error|Fatal)f?\()"
 )
 TEST_DECL = re.compile(
-    r"\[\s*(Fact|Theory|Test|TestMethod|TestCase|SkippableFact)\b|@Test\b|^\s*(async\s+)?def\s+test\w*\s*\(|\b(it|test)\s*\(\s*['\"`]|^func\s+Test\w+\s*\("
+    r"\[\s*(\w*Fact|\w*Theory|Test|TestMethod|TestCase)\b|@Test\b|^\s*(async\s+)?def\s+test\w*\s*\(|\b(it|test)\s*\(\s*['\"`]|^func\s+Test\w+\s*\("
 )

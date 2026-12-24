@@ -49,7 +49,7 @@ def test_install_files_only_leaves_hooks_alone(repo):
     assert "gitleaks" not in text  # the repo's own pre-commit already runs it
     assert "\n\n\n" not in text
     assert "Egoushka/agent-checks@v" in (repo.root / ".github/workflows/agent-checks.yml").read_text()
-    assert repo.git("config", "--get", "core.hooksPath").strip() == ".githooks"
+    assert repo.git("config", "--local", "--get", "core.hooksPath").strip() == ".githooks"
 
 
 def test_install_writes_betterleaks_and_zizmor(repo):
