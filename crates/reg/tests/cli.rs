@@ -78,6 +78,16 @@ fn resource_rules() {
 }
 
 #[test]
+fn a_rule_may_name_its_last_day() {
+    let f = planted(
+        "until.toml",
+        "[[rule]]\nid = \"dated\"\ntext = \"t\"\nwhy = \"w\"\nsource = \"agent\"\nenforced_by = \"x\"\nuntil = 2026-12-28\n",
+    );
+    let (code, out) = reg(&["check", "--kinds", "kinds", &format!("rule={f}")]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
 fn rule_rules() {
     let f = planted(
         "u.toml",

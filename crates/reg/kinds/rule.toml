@@ -4,7 +4,7 @@ rows = "array"
 key = "rule"
 id = "id"
 unique = true
-fields = ["id", "text", "scope", "why", "source", "quote", "date", "enforced_by", "missing", "wrong_when", "targets", "section"]
+fields = ["id", "text", "scope", "why", "source", "quote", "date", "until", "enforced_by", "missing", "wrong_when", "targets", "section"]
 required = ["id", "text", "why", "source", "enforced_by"]
 
 [enum]
