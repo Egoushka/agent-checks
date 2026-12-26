@@ -1,6 +1,13 @@
 # Changelog
 
 
+## v1.1.2 (2026-12-26)
+
+### Fixes
+- **tools:** Stop a hung tool and report it as not run
+
+
+
 ## v1.1.1 (2026-12-26)
 
 ### Fixes
