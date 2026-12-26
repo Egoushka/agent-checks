@@ -151,8 +151,8 @@ def resolve_base(root: Path, base: str) -> str:
     return head or "HEAD~1"
 
 
-def run_check(root: Path, changes: list[gitdiff.FileChange], tests_only: bool = False) -> Result:
-    cfg = Config.load(root)
+def run_check(root: Path, changes: list[gitdiff.FileChange], tests_only: bool = False, config: str | None = None) -> Result:
+    cfg = Config.load(root, config)
     if tests_only:
         cfg.disable |= set(R.BY_ID) - {m.id for m in testsmells.smells()} - {"allow-without-reason"}
         cfg.linters = set()
@@ -240,7 +240,7 @@ def render_text(res: Result, header: str | None = None, footer: str = FOOTER) ->
             lines.append(f"  {loc}{detail}{text}")
         if len(fs) > MAX_PER_RULE:
             lines.append(f"  ... and {len(fs) - MAX_PER_RULE} more")
-        if rule.allowable and rule.kind in ("line", "ast", "lint"):
+        if rule.allowable and rule.kind in ("line", "ast", "lint", "smell"):
             lines.append("  " + R.ALLOW_HINT.format(id=rid))
         lines.append("")
     lines.append(footer)
@@ -331,7 +331,10 @@ def cmd_hook(a) -> int:
     if not path.exists():
         return 0
     root = gitdiff.toplevel(path.parent)
-    if root is None or not (root / ".agent-checks.toml").is_file():
+    if root is None:
+        return 0
+    config = None
+    if not (root / ".agent-checks.toml").is_file() and (config := _main_config(root)) is None:
         return 0  # opt-in per repo
     try:
         rel = str(path.resolve().relative_to(root.resolve()))
@@ -339,7 +342,7 @@ def cmd_hook(a) -> int:
         return 0
     if _ignored(root, rel):
         return 0
-    res = run_check(root, gitdiff.worktree(root, None, [rel]))
+    res = run_check(root, gitdiff.worktree(root, None, [rel]), config=config)
     if not res.findings:
         _advise(rel, res.warnings)
         return 0
@@ -347,6 +350,13 @@ def cmd_hook(a) -> int:
         render_text(res, header=f"agent-checks found problems in lines you just wrote in {rel}. Fix them now, before moving on.", footer=HOOK_FOOTER)
     )
     return 2
+
+
+def _main_config(root: Path) -> str | None:
+    """The config on the local origin/main ref. A branch or checkout cut before the repo opted in is still the repo that did;
+    this reads the object store only, no network."""
+    p = subprocess.run(["git", "show", "refs/remotes/origin/main:.agent-checks.toml"], cwd=root, capture_output=True, check=False)
+    return p.stdout.decode(errors="replace") if p.returncode == 0 else None
 
 
 def _advise(rel: str, warnings: list[Finding]) -> None:

@@ -52,7 +52,7 @@ assertions, file size, `.env`, scope), which look at the change as a whole. `err
 | `shellcheck` | A shellcheck warning or error on an added line. | added lines | yes | error |
 | `allow-without-reason` | An agent-checks allow marker without a reason. | whole change | no | error |
 
-`source-text-in-test` refuses only when it can show all three: the read names a source file of this repo (not a temp, output, fixture or golden place), the text is asserted on, and the test neither runs, imports nor calls into that file. Otherwise it warns.
+`source-text-in-test` refuses only when it can show all three: the read names a source file of this repo (not a temp, output, fixture or golden place), the text is asserted on, and the test neither runs, imports nor calls into that file. Otherwise it warns. A shell search for a value made at run time (`grep -q "$name" file`) also only warns: it checks one place against another.
 
 ## The allow marker
 
@@ -89,7 +89,8 @@ or one glob per line in `.git/agent-checks-scope`.
 
 ## `.agent-checks.toml`
 
-Its presence also turns on the Claude Code hook for the repo.
+Its presence also turns on the Claude Code hook for the repo. A working tree without it uses the one on the local
+`origin/main` ref, if that has it (hook only; no fetch).
 
 ```toml
 disable = ["todo-comment"]          # rule ids switched off

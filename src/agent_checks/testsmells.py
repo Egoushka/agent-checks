@@ -40,6 +40,10 @@ WORDS = {"await", "new", "try", "return", "import"}
 CD = re.compile(r"(?:^|[;&|]\s*)(cd)\s")
 # Languages where a test reaches a file's code by name, with no line that names the file.
 BY_NAME = {"kotlin": (".kt", ".java"), "java": (".kt", ".java"), "swift": (".swift",), "csharp": (".cs",), "go": (".go",), "rust": (".rs",)}
+# One shell token (escape, quoted string, plain run), and a value the shell puts into one.
+SHELL_TOKEN = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\\'"]+""")
+SHELL_WORD = re.compile(r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s\\'"]+)+""")
+SHELL_VALUE = re.compile(r"(?<!\\)\$[\w{(]")
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,7 @@ class Smell:
     patterns: dict[str, list[str]] = field(default_factory=dict)
     reads: dict[str, list[str]] = field(default_factory=dict)
     asserts: dict[str, list[str]] = field(default_factory=dict)
+    copies: dict[str, list[str]] = field(default_factory=dict)
     repo_source: bool = False
     unless_read: str | None = None
     asserting: str | None = None
@@ -263,7 +268,8 @@ def scan(lines: list[str], added: list[int], lang: str, is_test: bool, repo: Rep
             if hit:
                 named = m.groupdict().get("read") or text
                 if not scratch(named):
-                    read.append((named, not smell.asserting or bool(_rx(smell.asserting).search(text))))
+                    asserted = not smell.asserting or bool(_rx(smell.asserting).search(text))
+                    read.append((named, asserted and not (lang == "shell" and "read" in m.groupdict() and _computed(text[m.start() :]))))
             for x, p in asserts:
                 if x in text and (a := p.search(text)) and not _inside(spans[n - 1], a.start()) and (k := _bound(lines, n, x)) in names[x]:
                     read.append((names[x][k], True))
@@ -272,6 +278,24 @@ def scan(lines: list[str], added: list[int], lang: str, is_test: bool, repo: Rep
             sure = not smell.repo_source or any(ok and _only_read(named, lines, spans, lang, reading, repo, smell, touched, n) for named, ok in read)
             out.append((smell.id, n, sure))
     return out
+
+
+def _computed(command: str) -> bool:
+    """The grep searches for text made at run time (`"$m"`): a check between two places, not a copy of the source."""
+    return any(token[0] not in "'\\" and SHELL_VALUE.search(token) for token in SHELL_TOKEN.findall(_needle(command)))
+
+
+def _needle(command: str) -> str:
+    """The word grep searches for: the first after its options, or the one after -e."""
+    words = iter(SHELL_WORD.findall(command[command.index("grep") + 4 :]))
+    for word in words:
+        if word == "--" or (word.startswith("-") and not word.startswith("--") and word.endswith("e")):
+            return next(words, "")
+        if not word.startswith("-"):
+            return word
+        if not word.startswith("--") and word[-1] in "mABC":
+            next(words, "")
+    return ""
 
 
 def _code(named: str) -> str:
@@ -318,7 +342,19 @@ def _names(smell: Smell, lines: list[str], spans: list[list[tuple[int, int]]], l
                 named = text[m.end("name") :]
                 if not scratch(named):
                     found.setdefault(m.group("name"), {})[k] = named
+    if smell.copies.get(lang):
+        _add_copies(smell.copies[lang], lines, spans, found)
     return found
+
+
+def _add_copies(copies: list[str], lines: list[str], spans: list[list[tuple[int, int]]], found: dict[str, dict[int, str]]) -> None:
+    """A line that makes a new name from a held text holds it too. In line order, so a copy of a copy counts."""
+    for k, text in enumerate(lines, 1):
+        for x in [x for x in found if x in text]:
+            for p in copies:
+                m = _rx(p.replace("{name}", re.escape(x))).search(text)
+                if m and not _inside(spans[k - 1], m.start()) and (j := _bound(lines, k - 1, x)) in found[x]:
+                    found.setdefault(m.group("name"), {})[k] = found[x][j]
 
 
 def _read_lines(smell: Smell, lines: list[str], lang: str) -> set[int]:

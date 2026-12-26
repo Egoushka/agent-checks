@@ -49,6 +49,24 @@ def test_hook_needs_opt_in(repo, monkeypatch, capsys):
     assert code == 0
 
 
+def test_hook_reads_the_config_on_origin_main_when_the_tree_has_none(repo, monkeypatch, capsys):
+    """A branch or checkout cut before the repo opted in is still checked, by main's config."""
+
+    def write_bad():
+        repo.write("src/A.cs", "public async void Run() { await F(); }\n")
+        return run_hook(monkeypatch, capsys, {"tool_name": "Write", "tool_input": {"file_path": str(repo.root / "src/A.cs")}})
+
+    repo.write(".agent-checks.toml", "disable = []\n")
+    repo.commit("opted in")
+    repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo.root / ".agent-checks.toml").unlink()
+    code, err = write_bad()
+    assert code == 2 and "async-void" in err
+
+    repo.write(".agent-checks.toml", 'disable = ["async-void"]\n')  # the tree's own file wins
+    assert write_bad()[0] == 0
+
+
 def test_hook_ignores_non_repo_and_bad_payload(tmp_path, monkeypatch, capsys):
     (tmp_path / "x.cs").write_text("public async void Run() {}\n")
     assert run_hook(monkeypatch, capsys, {"tool_input": {"file_path": str(tmp_path / "x.cs")}})[0] == 0

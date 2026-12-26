@@ -98,7 +98,8 @@ that a PR body carries Spec, Claim, Checks, Scope, Risk and Agent, and that the 
 `synchronize`) and make it a required check ([docs/specs/change-record-rule.md](docs/specs/change-record-rule.md)).
 
 For Claude Code, one `PostToolUse` hook on `Edit|Write|MultiEdit` that runs `agent-checks hook claude`. It does nothing
-in repos without `.agent-checks.toml`; where there is one, a problem in the lines just written comes back to the agent
+in repos without `.agent-checks.toml` (in the working tree or on the local `origin/main`, so a branch cut before the repo
+opted in is still checked); where there is one, a problem in the lines just written comes back to the agent
 before it moves on ([docs/guide/claude-code-hook.md](docs/guide/claude-code-hook.md)).
 
 ## What it does

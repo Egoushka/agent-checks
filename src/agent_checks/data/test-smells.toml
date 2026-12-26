@@ -68,12 +68,13 @@ summary = "A test only checks that a source file contains certain text."
 message = "It passes when the code is broken and fails when the code is reworded. Call the code and assert on what it returns; a rule about text belongs in a lint."
 severity = "error"
 # Refused only when all three are shown, else it warns: the read names a source file of this repo outside the places below; the
-# text is asserted on; no other line of the test names that file, imports it or calls what it declares.
+# text is asserted on; no other line of the test names that file, imports it or calls what it declares. A shell search for
+# a value made at run time also only warns: it checks one place against another.
 repo_source = true
 # Made or sample text, not source. A name assigned from such a place counts as one.
 unless_read = '(?i:tmp|testdata|fixtures?|golden|snapshots?|scratch|mktemp|temporary|tempfile|test[/\\]resources)|[Tt][Ee][Mm][Pp]([^a-z]|$)|(^|[^A-Za-z])(?i:out|outputs?|outdir|dist|build|built|generated)([^a-z]|$)|(Out|Output|Dist|Build|Generated)([^a-z]|$)'
 # A shell grep is an assertion when it is negated, bare, has a failure branch, or its success fails the test.
-asserting = '^\s*!\s*grep\b|^\s*grep\b[^|;&]*$|\|\||\bif\s+(!\s+)?grep\b.*;\s*then\s+(fail|die|exit)\b'
+asserting = '^\s*!\s*grep\b|^grep\b[^|;&]*$|^\S.*\|\||\|\|\s*(\{[^}]*\b)?(fail|die|exit)\b|\bif\s+(!\s+)?grep\b.*;\s*then\s+(fail|die|exit)\b|([;&|!]\s*|\bif\s+(!\s+)?)grep\b.*\|\|'
 [smell.reads]
 python = ['\b(?P<name>\w+)\s*=\s*.*(open|Path|join)\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css)["\x27].*read(_text)?\s*\(', '\b(?P<name>\w+)\s*=\s*inspect\.getsource\s*\(', '\b(?P<name>\w+)\s*=\s*\(\s*[A-Z][A-Z0-9_]+(\.\w+)*\s*/.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)["\x27]\s*\)\.read_text\s*\(']
 ts = ['\b(?P<name>\w+)\s*=\s*(await\s+)?(fs\.)?readFile(Sync)?\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|scss)["\x27`]']
@@ -83,6 +84,9 @@ kotlin = ['\b(?P<name>\w+)(\s*:\s*String)?\s*=\s*.*\.(py|rs|ts|tsx|js|mjs|cs|go|
 swift = ['\b(?P<name>\w+)(\s*:\s*String)?\s*=\s*(try[!?]?\s+)?String\s*\(\s*contentsOf(File)?:.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
 csharp = ['\b(?P<name>\w+)\s*=\s*(await\s+)?(System\.IO\.)?File\.ReadAll(Text|Lines)(Async)?\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
 go = ['\b(?P<name>\w+)\s*,\s*\w+\s*:?=\s*(os|ioutil)\.ReadFile\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
+# A copy of a read text is still that text: `{name}` is the name it is made from, `name` the new one.
+[smell.copies]
+go = ['\b(?P<name>\w+)\s*:?=\s*(strings\.(ToLower|ToUpper|TrimSpace)\s*\(\s*)?(string\s*\(\s*)?{name}\b\s*\)']
 [smell.asserts]
 python = ['\bassert(Not)?In\s*\(.*,\s*{name}\b', '\bassert(Not)?Regex\s*\(\s*{name}\b', '\bassert\b.*\bin\s+{name}\b']
 ts = ['\bexpect\s*\(\s*{name}\s*\)\.(not\.)?(toContain|toMatch)\b', '\bassert(\.\w+)?\s*\(\s*!?{name}(\.includes\b|,\s*/)']
@@ -93,7 +97,7 @@ swift = ['\bXCTAssert(True|False)?\s*\(\s*!?{name}\.contains\b', '#(expect|requi
 csharp = ['\bAssert\.(Contains|DoesNotContain|Matches|DoesNotMatch)\s*\(.*,\s*{name}\s*[,)]', '\bAssert\.(True|False|IsTrue|IsFalse)\s*\(\s*!?{name}\.Contains\s*\(', '\bStringAssert\.\w+\s*\(.*\b{name}\b', '\bAssert\.That\s*\(\s*{name}\s*,\s*Does\.(Not\.)?(Contain|Match)\b', '\b{name}\.Should\(\)\.(Not)?(Contain|Match)']
 go = ['\bstrings\.Contains\s*\(\s*(string\s*\(\s*)?{name}\b', '\bbytes\.Contains\s*\(\s*{name}\b', '\b(assert|require)\.(Not)?Contains\s*\(\s*\w+\s*,\s*(string\s*\(\s*)?{name}\b']
 [smell.patterns]
-shell = ['(^|[;&|!]\s*|\bif\s+(!\s+)?)grep\s+(-\w+\s+)*-\w*q\w*\s.*\s(?P<read>"?(\$\{?(ROOT|REPO|REPO_ROOT|root|repo_root|here|HERE|SRC)\}?/|[a-z][\w-]*/)[\w./-]+\.(py|rs|ts|js|mjs|cs|go|sh)"?)\s*($|[|;&)])']
+shell = ['(^\s*|[;&|!]\s*|\bif\s+(!\s+)?)grep\s+(-\w+\s+)*-\w*q\w*\s.*\s(?P<read>"?(\$\{?(ROOT|REPO|REPO_ROOT|root|repo_root|here|HERE|SRC)\}?/|[a-z][\w-]*/)[\w./-]+\.(py|rs|ts|js|mjs|cs|go|sh)"?)\s*($|[|;&)])']
 
 [[smell]]
 id = "system-start-in-test"

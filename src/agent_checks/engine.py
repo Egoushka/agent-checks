@@ -164,12 +164,12 @@ class Config:
     present: bool = False
 
     @classmethod
-    def load(cls, root: Path) -> Config:
+    def load(cls, root: Path, fallback: str | None = None) -> Config:
+        """`fallback` is the config to use when the working tree has none."""
         f = root / ".agent-checks.toml"
-        raw: dict = {}
-        if f.is_file():
-            raw = tomllib.loads(f.read_text())
-        cfg = cls(present=f.is_file())
+        text = f.read_text() if f.is_file() else fallback
+        raw: dict = tomllib.loads(text) if text is not None else {}
+        cfg = cls(present=text is not None)
         cfg.disable = set(raw.get("disable", []))
         cfg.exclude = [glob(g) for g in DEFAULT_EXCLUDE + list(raw.get("exclude", []))]
         cfg.tests = [glob(g) for g in DEFAULT_TESTS + list(raw.get("tests", []))]

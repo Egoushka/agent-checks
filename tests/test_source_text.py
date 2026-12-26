@@ -81,6 +81,18 @@ REFUSED.append(sh('(cd "$tmp" && git init -q)\ngrep -q "retry" hooks/pre-push.sh
 REFUSED.append(sh('out=$(cd "$tmp" && ls)\ngrep -q "retry" hooks/pre-push.sh || fail "x"\n'))
 REFUSED.append(sh('grep -q "retry" hooks/pre-push.sh || fail "x"\ncd "$TMP"\n'))
 
+# Inside a block or a function the grep is indented, and a Go test may search a copy of what it read.
+REFUSED.append(sh('if true; then\n  grep -q "restart" "$ROOT/deploy.sh" || fail "lost"\nfi\n'))
+REFUSED.append(sh('check() {\n    ! grep -q "rm -rf" "$ROOT/deploy.sh"\n}\n'))
+REFUSED.append(sh('for f in a; do\n\tgrep -q "restart" "$ROOT/deploy.sh" || { echo "lost"; exit 1; }\ndone\n'))
+for _copy, _text in (("string(src)", "s"), ("strings.ToLower(string(src))", "s"), ("strings.TrimSpace(string(src))", "s")):
+    REFUSED.append(
+        (
+            "x_test.go",
+            'func TestA(t *testing.T) {\n\tsrc, _ := os.ReadFile("ship.go")\n\ts := ' + _copy + '\n\tif !strings.Contains(s, "retry") {\n\t\tt.Fatal("no retry")\n\t}\n}\n',
+        )
+    )
+
 # Made or sample text: what the code wrote, or a file kept for the test. Nothing to say about these.
 MADE = [
     py('(FIXTURES / "sample.py").read_text()'),
@@ -113,7 +125,22 @@ MADE = [
 ]
 
 # Looks like it, but one of the three cannot be shown.
+# Text the shell only quotes or escapes is fixed text.
+REFUSED.append(sh('grep -q -- \'--log "$LOG"\' "$ROOT/deploy.sh" || fail "x"\n'))
+REFUSED.append(sh('grep -q "\\$HOME/bin" "$ROOT/deploy.sh" || fail "x"\n'))
+REFUSED.append(sh('grep -q "restart$" "$ROOT/deploy.sh" || fail "x"\n'))
+
+# A run-time value in a file name is not a run-time pattern, and an indented line refuses on any `||` after another command.
+REFUSED.append(sh('grep -q "retry" "$ROOT/deploy.sh" "$ROOT/deploy.sh" || fail "x"\n'))
+REFUSED.append(sh('grep -q -m 1 -e "retry" "$ROOT/deploy.sh" || fail "x"\n'))
+REFUSED.append(sh('f() {\n  x=1; grep -q "retry" "$ROOT/deploy.sh" || echo no\n}\n'))
+
 UNSURE = [
+    sh('grep -q -e "$1" "$ROOT/deploy.sh" || fail "x"\n'),
+    sh('grep -qF -- "$1" "$ROOT/deploy.sh" || fail "x"\n'),
+    # The searched text is made at run time: a check between two places.
+    sh('for m in a_total b_total; do\n  grep -q "\\"$m\\"" "$ROOT/deploy.sh" || fail "$m"\ndone\n'),
+    sh('has() {\n  grep -q "$1" "$ROOT/deploy.sh" || fail "x"\n}\n'),
     py("open('gone.py').read()"),
     py("inspect.getsource(ship)", first="from ship import ship\n"),
     py("open('ship.py').read()", first="import ship\n"),
@@ -131,6 +158,9 @@ UNSURE = [
     py('open(Path(project) / "gen.py").read()'),
     cs('File.ReadAllText(Path.Combine(ws.Root, "Gen.cs"))'),
     sh('cd "$(mktemp -d)"\ngrep -q "retry" hooks/pre-push.sh\n'),
+    # An indented grep with no spelled-out failure may be a predicate its caller reads.
+    sh('has_restart() {\n  grep -q "restart" "$ROOT/deploy.sh"\n}\n'),
+    sh('has_restart() {\n  grep -q "restart" "$ROOT/deploy.sh" || return 1\n}\n'),
 ]
 
 
@@ -156,3 +186,8 @@ def test_made_or_sample_text_passes(repo, path, text):
 @pytest.mark.parametrize("path,text", UNSURE)
 def test_warns_when_it_cannot_show_all_three(repo, path, text):
     assert hits(repo, path, text) == [False, True], text
+
+
+def test_a_marker_with_a_reason_lets_one_through(repo):
+    text = '# agent-checks: allow source-text-in-test -- the installer cannot run here\ngrep -q "restart" "$ROOT/deploy.sh" || fail "x"\n'
+    assert hits(repo, "tests/t.sh", text) == [False, False]
