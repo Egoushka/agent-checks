@@ -1,6 +1,22 @@
 # Changelog
 
 
+## v1.1.0 (2026-12-26)
+
+### Features
+- **reg:** A rule may name the last day it holds
+- Rules for what a new test must not do, with advice from the edit hook
+
+### Fixes
+- **rules:** Count a custom Fact or Theory attribute as a test
+- Source-text-in-test keeps refusing a real read and warns where it cannot show one
+
+### Other
+- **cli:** Say what to do when the public surface changes
+- **reg:** Move to toml 1.2 with its serde feature (#43)
+
+
+
 ## v1.0.0 (2026-12-16)
 
 ### Features
