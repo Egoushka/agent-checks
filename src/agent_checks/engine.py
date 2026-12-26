@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
@@ -149,6 +151,8 @@ class Result:
     files: int = 0
     lines: int = 0
     timings: dict[str, float] = field(default_factory=dict)
+    # Tools that did not answer in time. Their rules are unchecked, so a result with any of these never passes.
+    not_run: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -236,6 +240,30 @@ def lang_of(c: FileChange) -> str:
     return "other"
 
 
+# Longest one tool run may take, in seconds. A whole check is p95 389 ms on a loaded box
+# (workspace context/ai-setup/inventory.toml, 2026-10-26), so this ends hangs, not slow runs.
+TOOL_TIMEOUT_S = 60.0
+# The edit hook is killed at 10 s and then says nothing, which reads as a pass: end the tool first.
+HOOK_TOOL_TIMEOUT_S = 7.0
+
+
+def run_tool(argv: list[str], timeout: float, input: str | None = None, cwd: Path | None = None) -> str:
+    """The tool's stdout. On timeout the whole process group is killed (a child left holding the pipe would
+    keep the wait open) and subprocess.TimeoutExpired is raised."""
+    p = subprocess.Popen(
+        argv, stdin=subprocess.PIPE if input is not None else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd, start_new_session=True
+    )
+    try:
+        return p.communicate(input, timeout=timeout)[0]
+    except BaseException:
+        if hasattr(os, "killpg"):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+        p.kill()
+        p.communicate()
+        raise
+
+
 def tool(name: str) -> str | None:
     """Prefer the binary installed next to this interpreter (the uv tool venv), then PATH."""
     local = Path(sys.executable).parent / name
@@ -245,7 +273,8 @@ def tool(name: str) -> str | None:
 
 
 class Checker:
-    def __init__(self, root: Path, cfg: Config, scope: list[str] | None = None, allow_env: str | None = None):
+    def __init__(self, root: Path, cfg: Config, scope: list[str] | None = None, allow_env: str | None = None, tool_timeout: float | None = None):
+        self.tool_timeout = tool_timeout or TOOL_TIMEOUT_S
         self.root = root
         self.cfg = cfg
         self.scope = [glob(g) for g in scope or []]
@@ -295,22 +324,25 @@ class Checker:
             futures = []
             ast_files = [c for c in live if langs[c.path] in AST_LANGS and c.added and not c.deleted and c.disk]
             if ast_files and not ({"empty-catch", "test-without-assert"} <= self.cfg.disable):
-                futures.append(pool.submit(self._ast, ast_files, langs))
+                futures.append(("ast-grep", pool.submit(self._ast, ast_files, langs)))
             text_files = [c for c in live if c.added and not c.deleted and not c.binary and c.disk]
             if text_files and "typo" not in self.cfg.disable and "typos" in self.cfg.linters:
-                futures.append(pool.submit(self._typos, text_files, langs))
+                futures.append(("typos", pool.submit(self._typos, text_files, langs)))
             py = [c for c in text_files if langs[c.path] == "python"]
             if py and "ruff" in self.cfg.linters and "ruff" not in self.cfg.disable:
-                futures.append(pool.submit(self._ruff, py))
+                futures.append(("ruff", pool.submit(self._ruff, py)))
             sh = [c for c in text_files if langs[c.path] == "shell" and not re.match(r"#!.*\bzsh\b", self.line_text(c, 1))]
             if sh and "shellcheck" in self.cfg.linters and "shellcheck" not in self.cfg.disable:
-                futures.append(pool.submit(self._shellcheck, sh))
+                futures.append(("shellcheck", pool.submit(self._shellcheck, sh)))
             for c in live:
                 raw.extend(self._line_rules(c, langs[c.path]))
                 raw.extend(self._file_rules(c, langs[c.path]))
             raw.extend(self._deletions(live))
-            for f in futures:
-                raw.extend(f.result())
+            for name, f in futures:
+                try:
+                    raw.extend(f.result())
+                except subprocess.TimeoutExpired:
+                    res.not_run.append(f"{name}: no answer in {self.tool_timeout:g} s, stopped; its rules are unchecked")
 
         by_path = {c.path: c for c in live}
         seen = set()
@@ -406,11 +438,11 @@ class Checker:
         if not exe:
             return []
         disk_to_change = {str(c.disk): c for c in files}
-        p = subprocess.run([exe, "scan", "--config", str(DATA / "sgconfig.yml"), "--json=stream", *disk_to_change], capture_output=True, text=True, check=False)
+        stdout = run_tool([exe, "scan", "--config", str(DATA / "sgconfig.yml"), "--json=stream", *disk_to_change], self.tool_timeout)
         out: list[Finding] = []
         helpers: dict[str, set[str]] = {}
         no_assert: list[tuple[FileChange, int, str]] = []
-        for line in p.stdout.splitlines():
+        for line in stdout.splitlines():
             try:
                 m = json.loads(line)
             except json.JSONDecodeError:
@@ -454,9 +486,9 @@ class Checker:
             if (self.root / name).is_file():
                 cfg = ["--config", str(self.root / name)]
                 break
-        p = subprocess.run([exe, "--format", "json", "--force-exclude", *cfg, *disk_to_change], capture_output=True, text=True, cwd=self.root, check=False)
+        stdout = run_tool([exe, "--format", "json", "--force-exclude", *cfg, *disk_to_change], self.tool_timeout, cwd=self.root)
         out = []
-        for line in p.stdout.splitlines():
+        for line in stdout.splitlines():
             try:
                 m = json.loads(line)
             except json.JSONDecodeError:
@@ -488,16 +520,14 @@ class Checker:
         out = []
         for c in files:
             # stdin keeps the repo's ruff config (found from --stdin-filename) while linting the right content.
-            p = subprocess.run(
+            stdout = run_tool(
                 [exe, "check", *select, "--output-format", "json", "--no-cache", "--stdin-filename", str(self.root / c.path), "-"],
+                self.tool_timeout,
                 input=c.disk.read_text(errors="replace"),
-                capture_output=True,
-                text=True,
                 cwd=self.root,
-                check=False,
             )
             try:
-                items = json.loads(p.stdout or "[]")
+                items = json.loads(stdout or "[]")
             except json.JSONDecodeError:
                 continue
             for it in items:
@@ -511,9 +541,9 @@ class Checker:
         if not exe:
             return []
         disk_to_change = {str(c.disk): c for c in files}
-        p = subprocess.run([exe, "-f", "json1", "-S", "warning", "-x", *disk_to_change], capture_output=True, text=True, cwd=self.root, check=False)
+        stdout = run_tool([exe, "-f", "json1", "-S", "warning", "-x", *disk_to_change], self.tool_timeout, cwd=self.root)
         try:
-            items = json.loads(p.stdout or "{}").get("comments", [])
+            items = json.loads(stdout or "{}").get("comments", [])
         except json.JSONDecodeError:
             return []
         out = []

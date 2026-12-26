@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__, candidates, change_record, diffcover, gitdiff, install, record, testsmells
 from . import rules as R
-from .engine import Checker, Config, Finding, Result
+from .engine import HOOK_TOOL_TIMEOUT_S, Checker, Config, Finding, Result
 
 MAX_PER_RULE = 20
 FOOTER = "Fix each one at its cause, then run the same command again. Do not bypass the check (--no-verify, LEFTHOOK=0) or weaken the rule to get past it."
@@ -151,12 +151,12 @@ def resolve_base(root: Path, base: str) -> str:
     return head or "HEAD~1"
 
 
-def run_check(root: Path, changes: list[gitdiff.FileChange], tests_only: bool = False, config: str | None = None) -> Result:
+def run_check(root: Path, changes: list[gitdiff.FileChange], tests_only: bool = False, config: str | None = None, tool_timeout: float | None = None) -> Result:
     cfg = Config.load(root, config)
     if tests_only:
         cfg.disable |= set(R.BY_ID) - {m.id for m in testsmells.smells()} - {"allow-without-reason"}
         cfg.linters = set()
-    return Checker(root, cfg, scope=gitdiff.scope_globs(root)).run(changes)
+    return Checker(root, cfg, scope=gitdiff.scope_globs(root), tool_timeout=tool_timeout).run(changes)
 
 
 def cmd_check(a) -> int:
@@ -176,7 +176,9 @@ def cmd_check(a) -> int:
     emit(res, a.format, sys.stdout)
     if a.timing:
         print(f"agent-checks: {res.files} files, {res.lines} added lines; diff {1000 * (t1 - t0):.0f} ms, rules {1000 * (t2 - t1):.0f} ms", file=sys.stderr)
-    return 1 if res.findings else 0
+    if res.findings:
+        return 1
+    return 4 if res.not_run else 0
 
 
 def emit(res: Result, fmt: str, out) -> None:
@@ -184,7 +186,8 @@ def emit(res: Result, fmt: str, out) -> None:
         json.dump(
             {
                 "version": __version__,
-                "ok": not res.findings,
+                "ok": not res.findings and not res.not_run,
+                "not_run": res.not_run,
                 "files": res.files,
                 "lines": res.lines,
                 "findings": [f.to_json() for f in res.findings],
@@ -203,7 +206,9 @@ def emit(res: Result, fmt: str, out) -> None:
             out.write(f"::error file={f.path},line={max(f.line, 1)},title=agent-checks {f.rule}::{msg}\n")
         for f in res.warnings:
             out.write(f"::warning file={f.path},line={max(f.line, 1)},title=agent-checks {f.rule}::{f.detail or R.BY_ID[f.rule.split(':')[0]].message}\n")
-        if not res.findings:
+        for n in res.not_run:
+            out.write(f"::error title=agent-checks not run::{n}\n")
+        if not res.findings and not res.not_run:
             out.write(f"agent-checks: ok ({res.files} files, {res.lines} added lines)\n")
         return
     out.write(render_text(res))
@@ -221,8 +226,14 @@ def render_warnings(res: Result) -> str:
     return "\n".join(out) + "\n"
 
 
+def render_not_run(res: Result) -> str:
+    return "".join(f"agent-checks: NOT RUN, {n}\n" for n in res.not_run)
+
+
 def render_text(res: Result, header: str | None = None, footer: str = FOOTER) -> str:
     if not res.findings:
+        if res.not_run:
+            return render_warnings(res) + render_not_run(res) + "agent-checks: not passed, part of the check did not run\n"
         extra = f", {len(res.allowed)} allowed by marker" if res.allowed else ""
         return render_warnings(res) + f"agent-checks: ok ({res.files} files, {res.lines} added lines{extra})\n"
     groups: dict[str, list[Finding]] = {}
@@ -244,7 +255,7 @@ def render_text(res: Result, header: str | None = None, footer: str = FOOTER) ->
             lines.append("  " + R.ALLOW_HINT.format(id=rid))
         lines.append("")
     lines.append(footer)
-    return render_warnings(res) + "\n".join(lines) + "\n"
+    return render_warnings(res) + render_not_run(res) + "\n".join(lines) + "\n"
 
 
 def _inside(root: Path, path: Path) -> set[str]:
@@ -342,9 +353,9 @@ def cmd_hook(a) -> int:
         return 0
     if _ignored(root, rel):
         return 0
-    res = run_check(root, gitdiff.worktree(root, None, [rel]), config=config)
+    res = run_check(root, gitdiff.worktree(root, None, [rel]), config=config, tool_timeout=HOOK_TOOL_TIMEOUT_S)
     if not res.findings:
-        _advise(rel, res.warnings)
+        _advise(rel, res.warnings, res.not_run)
         return 0
     sys.stderr.write(
         render_text(res, header=f"agent-checks found problems in lines you just wrote in {rel}. Fix them now, before moving on.", footer=HOOK_FOOTER)
@@ -359,15 +370,17 @@ def _main_config(root: Path) -> str | None:
     return p.stdout.decode(errors="replace") if p.returncode == 0 else None
 
 
-def _advise(rel: str, warnings: list[Finding]) -> None:
-    """Test smells that only warn, as additionalContext: the one way a hook that passed reaches the agent."""
+def _advise(rel: str, warnings: list[Finding], not_run: list[str]) -> None:
+    """Test smells that only warn, and tools that did not run, as additionalContext: the one way a hook that passed reaches the agent."""
     smells = {m.id for m in testsmells.smells()}
     found = [f for f in warnings if f.rule in smells][:MAX_PER_RULE]
-    if not found:
+    lines = [f"agent-checks: NOT RUN on {rel}, {n}" for n in not_run]
+    if found:
+        lines.append(f"agent-checks advice on lines you just wrote in {rel} (not refused):")
+        lines += [f"{rid}: {R.BY_ID[rid].message}" for rid in dict.fromkeys(f.rule for f in found)]
+        lines += [f"  {f.path}:{f.line}  {f.rule}  | {f.text.strip()[:140]}" for f in found]
+    if not lines:
         return
-    lines = [f"agent-checks advice on lines you just wrote in {rel} (not refused):"]
-    lines += [f"{rid}: {R.BY_ID[rid].message}" for rid in dict.fromkeys(f.rule for f in found)]
-    lines += [f"  {f.path}:{f.line}  {f.rule}  | {f.text.strip()[:140]}" for f in found]
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(lines)}}))
 
 
@@ -406,7 +419,7 @@ def cmd_bench(a) -> int:
     if root is None:
         return 3
     shas = gitdiff.git(root, "rev-list", "--no-merges", f"-{a.n}", "HEAD").decode().split()
-    times, lines = [], []
+    times, lines, unrun = [], [], 0
     for sha in shas:
         t0 = time.perf_counter()
         changes, tmp = gitdiff.commit(root, sha)
@@ -414,8 +427,12 @@ def cmd_bench(a) -> int:
         shutil.rmtree(tmp, ignore_errors=True)
         times.append(1000 * (time.perf_counter() - t0))
         lines.append(res.lines)
+        unrun += bool(res.not_run)
     if not times:
         return 0
+    if unrun:
+        print(f"agent-checks: bench: a tool did not run on {unrun} of {len(times)} commits; the timings are not of a whole check", file=sys.stderr)
+        return 4
     s = sorted(times)
     p50, p95 = s[len(s) // 2], s[min(len(s) - 1, int(len(s) * 0.95))]
     print(
@@ -432,7 +449,11 @@ def cmd_count(a) -> int:
         if root is None:
             print("agent-checks: count: a directory is not inside a git repository", file=sys.stderr)
             return 3
-        total += len(run_check(root, gitdiff.all_files(root)).findings)
+        res = run_check(root, gitdiff.all_files(root))
+        if res.not_run:
+            print(f"agent-checks: count: NOT RUN, {'; '.join(res.not_run)}", file=sys.stderr)
+            return 3
+        total += len(res.findings)
     text = json.dumps({"findings": total, "asOf": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n"
     if not a.out:
         sys.stdout.write(text)

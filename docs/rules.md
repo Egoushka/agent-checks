@@ -125,4 +125,8 @@ checks comments in code and all text in docs, because identifiers and string dat
 | `agent-checks count DIR... [--out FILE]` | `{"findings": n, "asOf": "<ISO 8601>"}`: error findings over every tracked line of each repo, summed, no repo or file names. A nightly job runs it and a status page reads the file; `--out` writes atomically; an unreadable repo fails the run (exit 3) rather than lowering the count |
 | `agent-checks doctor` | which engines are installed |
 
-Exit codes: 0 clean, 1 findings, 3 a usage or git error.
+Exit codes: 0 clean, 1 findings, 3 a usage or git error, 4 a tool did not run.
+
+Each outside tool (ast-grep, typos, ruff, shellcheck) has a time limit: 60 s per run, 7 s under the edit hook,
+which Claude Code itself stops at 10 s. A tool past its limit is killed and reported as `NOT RUN`; the check
+then never prints `ok` and `--format json` answers `"ok": false` with the tool under `not_run`.

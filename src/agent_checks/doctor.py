@@ -11,7 +11,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-from . import __version__
+from . import __version__, engine
 
 # Setting names that change behaviour. The report says whether each is set, never what it holds.
 SETTINGS = ("AGENT_CHECKS_ALLOW", "AGENT_CHECKS_BASE", "AGENT_CHECKS_SCOPE", "GITHUB_BASE_REF", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH")
@@ -58,7 +58,7 @@ def _commit() -> str:
 
 def _tool_version(path: str) -> str:
     try:
-        out = subprocess.run([path, "--version"], capture_output=True, text=True, check=False)
+        out = subprocess.run([path, "--version"], capture_output=True, text=True, check=False, timeout=engine.TOOL_TIMEOUT_S)
     except OSError:
         return ""
     return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr).strip() else ""
@@ -72,7 +72,10 @@ def checks() -> list[tuple[str, bool, str]]:
     for name, need in (("git", True), ("ast-grep", True), ("typos", True), ("ruff", False), ("shellcheck", False), ("betterleaks", False), ("zizmor", False), ("lefthook", False)):
         path = tool(name) or (tool("sg") if name == "ast-grep" else None)
         if path:
-            rows.append((name, True, _tool_version(path) or "found"))
+            try:
+                rows.append((name, True, _tool_version(path) or "found"))
+            except subprocess.TimeoutExpired:
+                rows.append((name, False, f"NOT RUN, --version gave no answer in {engine.TOOL_TIMEOUT_S:g} s"))
         elif need:
             rows.append((name, False, "missing, required"))
         else:

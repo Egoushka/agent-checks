@@ -19,8 +19,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import gitdiff
-from .engine import tool
+from . import engine, gitdiff
+from .engine import run_tool, tool
 
 MAX_EXAMPLES = 10
 _ID = re.compile(r"^id:\s*(\S+)", re.MULTILINE)
@@ -79,8 +79,11 @@ def _scan_commit(exe: str, config: Path, sha: str, changes: list[gitdiff.FileCha
     if not files:
         return
     disk_to_change = {str(c.disk): c for c in files}
-    p = subprocess.run([exe, "scan", "--config", str(config), "--json=stream", *disk_to_change], capture_output=True, text=True, check=False)
-    for line in p.stdout.splitlines():
+    try:
+        stdout = run_tool([exe, "scan", "--config", str(config), "--json=stream", *disk_to_change], engine.TOOL_TIMEOUT_S)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"NOT RUN, ast-grep: no answer in {engine.TOOL_TIMEOUT_S:g} s on commit {sha[:8]}; no rule is proven") from e
+    for line in stdout.splitlines():
         try:
             m = json.loads(line)
         except json.JSONDecodeError:
