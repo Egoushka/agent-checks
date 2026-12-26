@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import rules as R
+from . import testsmells
 from .gitdiff import FileChange
 
 DATA = Path(__file__).parent / "data"
@@ -126,6 +127,7 @@ class Finding:
     line: int
     text: str = ""
     detail: str = ""  # linter message or typo correction
+    unsure: bool = False  # a smell that could not show its whole case warns
 
     def to_json(self) -> dict:
         r = R.BY_ID.get(self.rule.split(":")[0])
@@ -252,6 +254,7 @@ class Checker:
             r.id: {lang: [re.compile(p) for p in ps] for lang, ps in r.patterns.items()} for r in R.RULES if r.kind == "line" and r.id not in cfg.disable
         }
         self._lines: dict[str, list[str]] = {}
+        self.repo = testsmells.Repo(root)
 
     # --- helpers ---
     def file_lines(self, c: FileChange) -> list[str]:
@@ -323,7 +326,7 @@ class Checker:
             marked = bool(c and f.line and self.allowed(c, f.line, f.rule))
             if marked or (base in self.allow_env and R.BY_ID[base].allowable):
                 res.allowed.append(f)
-            elif self.cfg.level(base) == "warn":
+            elif f.unsure or self.cfg.level(base) == "warn":
                 res.warnings.append(f)
             else:
                 res.findings.append(f)
@@ -356,6 +359,9 @@ class Checker:
                     if unless and any(unless.search(self.line_text(c, k)) for k in range(max(1, n - 3), n)):
                         continue
                     out.append(Finding(rid, c.path, n, text))
+        if not c.deleted and c.disk:
+            for rid, n, sure in testsmells.scan(self.file_lines(c), sorted(c.added), lang, is_test, self.repo):
+                out.append(Finding(rid, c.path, n, c.added[n], unsure=not sure))
         for n, text in c.added.items():
             m = ALLOW.search(text)
             if m and not (m.group(2) and len(m.group(2).strip()) >= 5):

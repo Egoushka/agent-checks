@@ -14,6 +14,98 @@ CASES = [
     ("skip-test", "tests/test_a.py", "@pytest.mark.skip\ndef test_a():\n    assert f() == 1\n", "def test_a():\n    assert f() == 1\n"),
     ("skip-test", "src/a.test.ts", "it.skip('a', () => { expect(f()).toBe(1) })\n", "it('a', () => { expect(f()).toBe(1) })\n"),
     ("focused-test", "src/a.test.ts", "it.only('a', () => { expect(f()).toBe(1) })\n", "it('a', () => { expect(f()).toBe(1) })\n"),
+    ("sleep-in-test", "tests/t.sh", "run_it &\nsleep 2\n[ -f done ]\n", "run_it &\nfor _ in 1 2 3; do\n  [ -f done ] && break\n  sleep 0.2\ndone\n"),
+    ("sleep-in-test", "tests/t.sh", "sleep 1; [ -f done ]\n", "cat > stub <<'EOF'\nsleep 5\nEOF\n"),
+    (
+        "sleep-in-test",
+        "src/a.rs",
+        "fn f() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() { std::thread::sleep(Duration::from_millis(500)); assert!(f()); }\n}\n",
+        "fn f() { std::thread::sleep(Duration::from_millis(500)); }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() { assert!(f()); }\n}\n",
+    ),
+    (
+        "sleep-in-test",
+        "src/a.test.ts",
+        "test('a', async () => { await new Promise((r) => setTimeout(r, 500)); expect(f()).toBe(1) })\n",
+        "test('a', async () => { while (!met()) await new Promise((r) => setTimeout(r, 500)); expect(f()).toBe(1) })\n",
+    ),
+    ("sleep-in-test", "tests/test_a.py", "def test_a():\n    time.sleep(0.5)\n    assert f()\n", "def test_a():\n    x = 'time.sleep(5)'\n    assert f(x)\n"),
+    (
+        "sleep-in-test",
+        "tests/test_a.py",
+        "def test_a():\n    start()\n    time.sleep(1)\n    assert f()\n",
+        "def test_a():\n    def slow():\n        time.sleep(1)\n    assert f(slow)\n",
+    ),
+    (
+        "sleep-in-test",
+        "tests/a.rs",
+        "#[tokio::test]\nasync fn a() { sleep(Duration::from_secs(2)).await; assert!(f()); }\n",
+        "#[tokio::test(start_paused = true)]\nasync fn a() { sleep(Duration::from_secs(2)).await; assert!(f()); }\n",
+    ),
+    ("live-network-in-test", "tests/t.sh", "curl -s https://api.github.com/x | grep -q ok\n", "curl -s http://127.0.0.1:8080/x | grep -q ok\n"),
+    (
+        "live-network-in-test",
+        "tests/test_a.py",
+        "def test_a():\n    assert urlopen('https://api.github.com')\n",
+        "def test_a():\n    assert parse('https://api.github.com')\n",
+    ),
+    ("repo-scan-in-test", "tests/test_a.py", "def test_a():\n    assert list(os.walk(ROOT))\n", "def test_a(tmp_path):\n    assert list(os.walk(tmp_path))\n"),
+    ("repo-scan-in-test", "tests/t.sh", 'n=$(find "$ROOT" -name "*.sh" | wc -l)\n[ "$n" -gt 0 ]\n', 'n=$(find "$tmp" -name "*.sh" | wc -l)\n[ "$n" -gt 0 ]\n'),
+    (
+        "source-text-in-test",
+        "tests/test_a.py",
+        "def test_a():\n    src = open(os.path.join(HERE, 'ship.py')).read()\n    assert 'retry' in src\n",
+        "def test_a():\n    out = open(os.path.join(tmp, 'report.txt')).read()\n    assert 'retry' in out\n",
+    ),
+    (
+        "source-text-in-test",
+        "src/a.test.ts",
+        "const src = readFileSync('src/a.ts', 'utf8')\ntest('a', () => { expect(src).toContain('retry') })\n",
+        "import { f } from './a'\ntest('a', () => { expect(f()).toContain('retry') })\n",
+    ),
+    (
+        "source-text-in-test",
+        "tests/test_b.py",
+        "def test_a():\n    s = open('ship.py').read()\n    assert 'retry' in s\n",
+        "def test_a():\n    s = open('ship.py').read()\n    assert parse(s) == 1\n\n\ndef test_b():\n    s = f()\n    assert 'retry' in s\n",
+    ),
+    ("source-text-in-test", "tests/t.sh", 'grep -q "restart" "$ROOT/deploy.sh"\n', 'bash "$ROOT/deploy.sh" | grep -q "restart"\n'),
+    (
+        "source-text-in-test",
+        "tests/test_c.py",
+        "def test_a():\n    src = (ROOT / 'ship.py').read_text()\n    assert 'retry' in src\n",
+        "def test_a(tmp_path):\n    out = (tmp_path / 'gen.py').read_text()\n    assert 'retry' in out\n",
+    ),
+    (
+        "source-text-in-test",
+        "app/src/test/kotlin/ShipTest.kt",
+        'fun a() {\n    val src = File("src/main/kotlin/Ship.kt").readText()\n    assertTrue(src.contains("retry"))\n}\n',
+        'fun a() {\n    val out = File(tmp, "report.txt").readText()\n    assertTrue(out.contains("retry"))\n}\n',
+    ),
+    (
+        "source-text-in-test",
+        "Tests/AppTests/ShipTests.swift",
+        'func testA() throws {\n    let src = try String(contentsOfFile: "Sources/App/Ship.swift")\n    XCTAssertTrue(src.contains("retry"))\n}\n',
+        'func testA() throws {\n    let out = try String(contentsOfFile: "report.txt")\n    XCTAssertTrue(out.contains("retry"))\n}\n',
+    ),
+    (
+        "source-text-in-test",
+        "tests/App.Tests/ShipTests.cs",
+        '[Fact]\npublic void A()\n{\n    var src = File.ReadAllText(Path.Combine(Root, "Ship.cs"));\n    Assert.Contains("retry", src);\n}\n',
+        '[Fact]\npublic void A()\n{\n    var output = File.ReadAllText(Path.Combine(dir, "report.txt"));\n    Assert.Contains("retry", output);\n}\n',
+    ),
+    (
+        "source-text-in-test",
+        "ship_test.go",
+        'func TestA(t *testing.T) {\n\tsrc, _ := os.ReadFile("ship.go")\n\tif !strings.Contains(string(src), "retry") {\n\t\tt.Fatal("no retry")\n\t}\n}\n',
+        'func TestA(t *testing.T) {\n\tout, _ := os.ReadFile(filepath.Join(t.TempDir(), "report.txt"))\n\tif !strings.Contains(string(out), "retry") {\n\t\tt.Fatal("no retry")\n\t}\n}\n',
+    ),
+    ("system-start-in-test", "tests/t.sh", "docker run --rm app\n", '. ./lib.sh\n[ "$(name app)" = x ]\n'),
+    (
+        "program-for-function",
+        "tests/test_a.py",
+        "def test_a():\n    assert subprocess.run([sys.executable, TOOL, 'x']).returncode == 0\n",
+        "def test_a():\n    assert tool.main(['x']) == 0\n",
+    ),
     ("tautology", "tests/ATests.cs", "[Fact] public void A() { Assert.True(true); }\n", "[Fact] public void A() { Assert.True(F()); }\n"),
     ("tautology", "tests/test_a.py", "def test_a():\n    assert True\n", "def test_a():\n    assert f()\n"),
     ("tautology", "src/a.spec.js", "it('a', () => { expect(x).toBe(x) })\n", "it('a', () => { expect(x).toBe(2) })\n"),
@@ -140,6 +232,11 @@ CASES = [
 
 
 WARN = {
+    "sleep-in-test",
+    "live-network-in-test",
+    "repo-scan-in-test",
+    "system-start-in-test",
+    "program-for-function",
     "typo",
     "final-newline",
     "trailing-whitespace",
@@ -155,6 +252,10 @@ WARN = {
 @pytest.mark.parametrize("rule,path,bad,good", CASES, ids=[f"{c[0]}:{c[1]}" for c in CASES])
 def test_rule(repo, rule, path, bad, good):
     key = "warnings" if rule in WARN else "findings"
+    if rule == "source-text-in-test":  # it refuses only a read of a source file the repo has: tests/test_source_text.py
+        for name in ("ship.py", "src/a.ts", "deploy.sh", "Sources/App/Ship.swift", "src/main/kotlin/Ship.kt", "Ship.cs", "ship.go"):
+            repo.write(name, "x = 1\n")
+        repo.commit("sources")
     repo.write(path, bad)
     repo.git("add", "-A")
     assert rule in repo.rules("--staged", key=key), f"{rule} should fire on:\n{bad}"
@@ -333,3 +434,9 @@ def test_compose_rules_ignore_other_yaml(repo):
     repo.write("k8s/app.yml", "spec:\n  privileged: true\n  ports:\n    - 8080:80\n")
     repo.git("add", "-A")
     assert not {"compose-privileged", "compose-port-on-all-interfaces"} & set(repo.rules("--staged", key="findings") + repo.rules("--staged", key="warnings"))
+
+
+def test_tests_only_reports_the_smells_of_a_test_and_nothing_else(repo):
+    repo.write("tests/test_a.py", "def test_a():\n    time.sleep(2)\n    assert True\n")
+    repo.git("add", "-A")
+    assert repo.rules("--staged", "--tests-only", key="warnings") == ["sleep-in-test"]

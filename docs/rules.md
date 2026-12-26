@@ -13,7 +13,12 @@ assertions, file size, `.env`, scope), which look at the change as a whole. `err
 | `focused-test` | A test is focused with .only, which silently skips every other test. | added lines | no | error |
 | `tautology` | An assertion that can never fail. | added lines | no | error |
 | `test-without-assert` | A new test that never asserts. | added lines | yes | error |
-| `sleep-in-test` | A fixed sleep in a test. | test files | yes | error |
+| `sleep-in-test` | A fixed sleep in a test. | test files | yes | warn |
+| `live-network-in-test` | A test calls a live host. | test files | yes | warn |
+| `repo-scan-in-test` | A test walks the whole repository. | test files | yes | warn |
+| `source-text-in-test` | A test only checks that a source file contains certain text. | test files | yes | error or warn |
+| `system-start-in-test` | A test builds or starts a whole system. | test files | yes | warn |
+| `program-for-function` | A test starts an interpreter on a script to check it. | test files | yes | warn |
 | `deleted-assertions` | The change removes more assertions from a test file than it adds. | test files | yes | error |
 | `deleted-tests` | The change removes test cases. | test files | yes | error |
 | `empty-catch` | An exception is caught and dropped. | added lines | yes | error |
@@ -46,6 +51,8 @@ assertions, file size, `.env`, scope), which look at the change as a whole. `err
 | `ruff` | A ruff finding on an added line (the repo's ruff config, or ruff's defaults). | added lines | yes | error |
 | `shellcheck` | A shellcheck warning or error on an added line. | added lines | yes | error |
 | `allow-without-reason` | An agent-checks allow marker without a reason. | whole change | no | error |
+
+`source-text-in-test` refuses only when it can show all three: the read names a source file of this repo (not a temp, output, fixture or golden place), the text is asserted on, and the test neither runs, imports nor calls into that file. Otherwise it warns.
 
 ## The allow marker
 
@@ -89,7 +96,7 @@ disable = ["todo-comment"]          # rule ids switched off
 exclude = ["website/site/**"]       # never checked, on top of lockfiles, generated and vendored code
 tests = ["**/selftest.sh"]          # extra test-file globs for the test-only rules
 error = ["final-newline"]           # promote warnings to errors
-warn = ["sleep-in-test"]            # or demote errors to warnings
+warn = ["debug-leftover"]           # or demote errors to warnings
 linters = ["typos", "ruff", "shellcheck"]
 assert_helpers = ["shows", "golden"] # shared test helpers that assert, defined outside the test file
 max_file_kb = 512
@@ -110,7 +117,7 @@ checks comments in code and all text in docs, because identifiers and string dat
 | `agent-checks check --format json\|github` | machine output, or GitHub annotations |
 | `AGENT_CHECKS_BASE=<sha> agent-checks check` | same as `--base <sha>` when no mode flag is given; for orchestrators that run argv without a shell |
 | `agent-checks change-record [--body FILE] [--base REF]` | the PR body carries Spec, Claim, Checks, Scope, Risk and Agent, and every changed file is in Scope ([spec](specs/change-record-rule.md)) |
-| `agent-checks hook claude` | Claude Code PostToolUse hook; exit 2 hands the message to the agent |
+| `agent-checks hook claude` | Claude Code PostToolUse hook; exit 2 hands the message to the agent; a test smell that only warns goes back as context |
 | `agent-checks install [DIR]` | lefthook.yml + .agent-checks.toml, existing `.githooks` scripts moved under lefthook |
 | `agent-checks bench -C DIR -n 20` | time the check over a repo's last commits |
 | `agent-checks candidates RULE_DIR DIR... [-n 40] [--format json]` | replay candidate ast-grep rules (shaped like `src/agent_checks/data/rules`) over each repo's last N non-merge commits; a rule that fires on an already-accepted commit is a false positive and stays hand-written; exit 0 only if every candidate has zero |

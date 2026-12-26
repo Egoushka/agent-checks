@@ -18,6 +18,24 @@ def test_hook_blocks_with_message(repo, monkeypatch, capsys):
     assert "async-void" in err and "src/A.cs:1" in err and "Return Task" in err
 
 
+def test_hook_advises_on_a_sleep_and_refuses_a_source_text_test(repo, monkeypatch, capsys):
+    """Through the hook a warn smell reaches the agent as context and passes; source-text-in-test refuses."""
+
+    def hook(path, text):
+        repo.write(path, text)
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(repo.root / path)}})))
+        return cli.main(["hook", "claude"]), capsys.readouterr()
+
+    repo.write("tool.py", "def f():\n    return 'restart'\n")  # source-text refuses only a read of a source file the repo has
+    code, out = hook("tests/test_wait.py", "import time\n\nfrom tool import f\n\n\ndef test_a():\n    time.sleep(2)\n    assert f()\n")
+    advice = json.loads(out.out)["hookSpecificOutput"]
+    assert code == 0 and advice["hookEventName"] == "PostToolUse"
+    assert "sleep-in-test" in advice["additionalContext"] and "tests/test_wait.py:7" in advice["additionalContext"]
+
+    code, out = hook("tests/test_text.py", "def test_a():\n    src = open('tool.py').read()\n    assert 'restart' in src\n")
+    assert code == 2 and "source-text-in-test" in out.err and not out.out
+
+
 def test_hook_is_quiet_on_clean_file(repo, monkeypatch, capsys):
     repo.write("src/A.cs", "public async Task Run() { await F(); }\n")
     code, err = run_hook(monkeypatch, capsys, {"tool_name": "Edit", "tool_input": {"file_path": str(repo.root / "src/A.cs")}})

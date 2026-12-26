@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from . import testsmells
+
 C_LIKE = ("csharp", "kotlin", "java", "ts", "js", "go", "rust", "swift")
 CODE = C_LIKE + ("python", "shell")
 
@@ -34,7 +36,7 @@ class Rule:
     unless_above: str | None = None
     # A match is dropped when its own line matches this (a suppression that carries its reason).
     unless_line: str | None = None
-    kind: str = "line"  # line | ast | file | lint
+    kind: str = "line"  # line | ast | file | lint | smell
     allowable: bool = True
     severity: str = "error"  # error fails the check; warn is printed only
 
@@ -112,22 +114,8 @@ RULES: list[Rule] = [
         "Add an assertion on the result or the observable side effect the test name describes.",
         kind="ast",
     ),
-    Rule(
-        "sleep-in-test",
-        "A fixed sleep in a test.",
-        "A fixed sleep makes the test slow and flaky. Wait on the condition instead: "
-        "await the task, poll with a timeout, or inject a fake clock (TimeProvider, TestScope, fake timers).",
-        {
-            "csharp": (r"\bThread\.Sleep\s*\(", r"\bTask\.Delay\s*\(\s*(\d|TimeSpan\.From)"),
-            "kotlin": (r"\bThread\.sleep\s*\(", r"\bSystemClock\.sleep\s*\("),
-            "java": (r"\bThread\.sleep\s*\(",),
-            "python": (r"\b(time\.)?sleep\s*\(\s*\d",),
-            "ts": (r"\bwaitForTimeout\s*\(", r"\bsetTimeout\s*\(\s*\w+\s*,\s*\d{2,}"),
-            "js": (r"\bwaitForTimeout\s*\(", r"\bsetTimeout\s*\(\s*\w+\s*,\s*\d{2,}"),
-            "go": (r"\btime\.Sleep\s*\(",),
-        },
-        tests_only=True,
-    ),
+    # What wastes time or proves nothing in a new test: data/test-smells.toml, matched by testsmells.py.
+    *(Rule(m.id, m.summary, m.message, kind="smell", tests_only=True, severity=m.severity) for m in testsmells.smells()),
     Rule(
         "deleted-assertions",
         "The change removes more assertions from a test file than it adds.",
@@ -278,15 +266,14 @@ RULES: list[Rule] = [
     Rule(
         "ef-raw-sql-concat",
         "SQL built by concatenation or string.Format and passed to a raw-SQL EF Core call.",
-        "This SQL is built from strings, so a value in it can inject SQL. Use FromSql($\"...\") or ExecuteSql($\"...\") "
+        'This SQL is built from strings, so a value in it can inject SQL. Use FromSql($"...") or ExecuteSql($"...") '
         "so each interpolated value becomes a parameter, or pass the values as FromSqlRaw/ExecuteSqlRaw parameters.",
         kind="ast",
     ),
     Rule(
         "new-httpclient",
         "`new HttpClient()` in application code.",
-        "A `new HttpClient()` per use leaks sockets or ignores DNS changes. "
-        "Inject IHttpClientFactory, or a typed client registered with AddHttpClient<T>().",
+        "A `new HttpClient()` per use leaks sockets or ignores DNS changes. Inject IHttpClientFactory, or a typed client registered with AddHttpClient<T>().",
         {"csharp": (r"\bnew\s+(System\.Net\.Http\.)?HttpClient\s*\(",)},
         skip_tests=True,
         severity="warn",

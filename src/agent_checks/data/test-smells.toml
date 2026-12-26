@@ -1,0 +1,119 @@
+# Ways a new test wastes time or proves nothing. The one definition: agent-checks refuses or warns from it, other tools
+# (an editor, a code index) read it through `agent-checks rules --tests-json` to advise before the test is written.
+#
+# patterns.<lang>   regexes on one added line; a match that begins inside a string or a comment is data and does not count
+# groups            a wait pattern names its number `s` (seconds) or `ms`; waits under min_wait_ms pass
+# loop_ok           a match inside a loop passes: polling a condition is the better way
+# stub_ok           a wait inside a function nested in a test passes: it plays a slow collaborator (Python only)
+# unless            regex on the line; a match passes; unless_file is the same for the whole file
+# reads / asserts   (source-text-in-test) a name bound by `reads`, then used by an assertion on text
+# severity          error (refused) only when the 95% bound on false alarms is under 10%, judged on the last changed tests of
+#                   six repos (2026-12-25): source text 0 of 36 (bound 8.0%) refuses; sleep 2 of 47 (bound 12.8%) warns until
+#                   more judged hits; system-start and program-for-function are often the thing under test, so they warn;
+#                   live-network and repo-scan had no hit, so their rate is unknown and they warn
+# The source-text forms for kotlin, swift, csharp, go and the python constant-root read came later: samples in the tests,
+# no false-alarm count of their own.
+# Regexes stay in the subset Python and Rust share: no lookaround, no backreferences.
+
+[[smell]]
+id = "sleep-in-test"
+summary = "A fixed sleep in a test."
+message = "A fixed sleep makes the test slow and flaky. Wait on the condition instead: await the task, poll with a timeout, or inject a fake clock (TimeProvider, TestScope, fake timers)."
+severity = "warn"
+min_wait_ms = 100
+loop_ok = true
+stub_ok = true
+unless_file = '\bstart_paused\s*=\s*true\b'
+[smell.patterns]
+csharp = ['\bThread\.Sleep\s*\(\s*(?P<ms>[\d_]+)\s*\)', '\bThread\.Sleep\s*\(', '\bTask\.Delay\s*\(\s*(?P<ms>[\d_]+)\s*[,)]', '\bTask\.Delay\s*\(\s*(\d|TimeSpan\.From)']
+kotlin = ['\bThread\.sleep\s*\(\s*(?P<ms>[\d_]+)\s*\)', '\bThread\.sleep\s*\(', '\bSystemClock\.sleep\s*\(']
+java = ['\bThread\.sleep\s*\(\s*(?P<ms>[\d_]+)\s*\)', '\bThread\.sleep\s*\(']
+python = ['\b(time\.|asyncio\.)?sleep\s*\(\s*(?P<s>\d*\.?\d+)\s*\)']
+ts = ['\bwaitForTimeout\s*\(\s*(?P<ms>[\d_]+)', '\bnew Promise\b.*\bsetTimeout\s*\(\s*\w+\s*,\s*(?P<ms>[\d_]+)', '\bawait\s+(sleep|delay|wait)\s*\(\s*(?P<ms>[\d_]+)\s*\)']
+js = ['\bwaitForTimeout\s*\(\s*(?P<ms>[\d_]+)', '\bnew Promise\b.*\bsetTimeout\s*\(\s*\w+\s*,\s*(?P<ms>[\d_]+)', '\bawait\s+(sleep|delay|wait)\s*\(\s*(?P<ms>[\d_]+)\s*\)']
+go = ['\btime\.Sleep\s*\((\s*(?P<ms>\d+)\s*\*\s*time\.Millisecond)?']
+rust = ['\bsleep\s*\(\s*([\w:]*::)?from_millis\s*\(\s*(?P<ms>[\d_]+)', '\bsleep\s*\(\s*([\w:]*::)?from_secs(_f32|_f64)?\s*\(\s*(?P<s>[\d.]+)']
+shell = ['^\s*sleep\s+(?P<s>\d*\.?\d+)\s*(;|$|#)', '(;|&&)\s*sleep\s+(?P<s>\d*\.?\d+)\s*(;|$|#)']
+
+[[smell]]
+id = "live-network-in-test"
+summary = "A test calls a live host."
+message = "The test fails when that host is slow or down. Start a fake server on 127.0.0.1, or pass in a recorded response."
+severity = "warn"
+unless = '(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|example\.(com|org|net)|\.(test|invalid|example|local)\b)'
+[smell.patterns]
+python = ['\b(urlopen|requests\.(get|post|put|delete|head)|httpx\.(get|post|put|delete|head))\s*\(\s*f?["\x27]https?://']
+ts = ['\b(fetch|axios\.\w+|\.goto)\s*\(\s*["\x27`]https?://']
+js = ['\b(fetch|axios\.\w+|\.goto)\s*\(\s*["\x27`]https?://']
+csharp = ['\.(GetAsync|PostAsync|GetStringAsync|GetFromJsonAsync)\s*\(\s*\$?"https?://']
+go = ['\bhttp\.(Get|Post|Head)\s*\(\s*"https?://']
+rust = ['\breqwest::(blocking::)?get\s*\(\s*"https?://']
+shell = ['(^|[;&|(]\s*)(curl|wget)\s[^|;]*https?://', '^\s*(ssh|scp)\s+[^-]']
+
+[[smell]]
+id = "repo-scan-in-test"
+summary = "A test walks the whole repository."
+message = "Its cost grows with the repo and every change reruns it. Make it a lint rule over changed files, or pass the function a small directory made for the test."
+severity = "warn"
+[smell.patterns]
+python = ['["\x27]ls-files["\x27].*\b(ROOT|REPO|REPO_ROOT)\b', '\bos\.walk\s*\(\s*(ROOT|REPO|REPO_ROOT|TOP)\s*[,)]', '\b(ROOT|REPO|REPO_ROOT|TOP)\s*(/\s*\w+\s*)?\)?\.rglob\s*\(']
+ts = ['\b(readdirSync|readdir|globSync|glob)\s*\(\s*(ROOT|REPO|root|repoRoot|REPO_ROOT|process\.cwd\(\))\s*,.*recursive']
+js = ['\b(readdirSync|readdir|globSync|glob)\s*\(\s*(ROOT|REPO|root|repoRoot|REPO_ROOT|process\.cwd\(\))\s*,.*recursive']
+rust = ['\bWalkDir::new\s*\(\s*(env!|repo_root|root\(\))']
+shell = ['\bfind\s+"?\$\{?(ROOT|REPO|REPO_ROOT|TOP|root|repo_root)\}?"?\s+-', '\bgrep\s+-\w*[rR]\w*\s.*\s"?\$\{?(ROOT|REPO|REPO_ROOT|TOP|root|repo_root)\}?"?\s*($|[|;)])', '\bgit\s+(-C\s+"?\$\{?(ROOT|REPO|REPO_ROOT|root|repo_root)\}?"?\s+)(ls-files|grep)\b']
+
+[[smell]]
+id = "source-text-in-test"
+summary = "A test only checks that a source file contains certain text."
+message = "It passes when the code is broken and fails when the code is reworded. Call the code and assert on what it returns; a rule about text belongs in a lint."
+severity = "error"
+# Refused only when all three are shown, else it warns: the read names a source file of this repo outside the places below; the
+# text is asserted on; no other line of the test names that file, imports it or calls what it declares.
+repo_source = true
+# Made or sample text, not source. A name assigned from such a place counts as one.
+unless_read = '(?i:tmp|testdata|fixtures?|golden|snapshots?|scratch|mktemp|temporary|tempfile|test[/\\]resources)|[Tt][Ee][Mm][Pp]([^a-z]|$)|(^|[^A-Za-z])(?i:out|outputs?|outdir|dist|build|built|generated)([^a-z]|$)|(Out|Output|Dist|Build|Generated)([^a-z]|$)'
+# A shell grep is an assertion when it is negated, bare, has a failure branch, or its success fails the test.
+asserting = '^\s*!\s*grep\b|^\s*grep\b[^|;&]*$|\|\||\bif\s+(!\s+)?grep\b.*;\s*then\s+(fail|die|exit)\b'
+[smell.reads]
+python = ['\b(?P<name>\w+)\s*=\s*.*(open|Path|join)\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css)["\x27].*read(_text)?\s*\(', '\b(?P<name>\w+)\s*=\s*inspect\.getsource\s*\(', '\b(?P<name>\w+)\s*=\s*\(\s*[A-Z][A-Z0-9_]+(\.\w+)*\s*/.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)["\x27]\s*\)\.read_text\s*\(']
+ts = ['\b(?P<name>\w+)\s*=\s*(await\s+)?(fs\.)?readFile(Sync)?\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|scss)["\x27`]']
+js = ['\b(?P<name>\w+)\s*=\s*(await\s+)?(fs\.)?readFile(Sync)?\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|scss)["\x27`]']
+rust = ['\b(?P<name>\w+)(\s*:\s*&(\x27static\s+)?str)?\s*=\s*include_str!\s*\(\s*".*\.(rs|py|ts|js|sh|css)"']
+kotlin = ['\b(?P<name>\w+)(\s*:\s*String)?\s*=\s*.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"\s*\).*\.readText\s*\(', '\b(?P<name>\w+)(\s*:\s*String)?\s*=\s*Files\.readString\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
+swift = ['\b(?P<name>\w+)(\s*:\s*String)?\s*=\s*(try[!?]?\s+)?String\s*\(\s*contentsOf(File)?:.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
+csharp = ['\b(?P<name>\w+)\s*=\s*(await\s+)?(System\.IO\.)?File\.ReadAll(Text|Lines)(Async)?\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
+go = ['\b(?P<name>\w+)\s*,\s*\w+\s*:?=\s*(os|ioutil)\.ReadFile\s*\(.*\.(py|rs|ts|tsx|js|mjs|cs|go|sh|css|kt|kts|java|swift)"']
+[smell.asserts]
+python = ['\bassert(Not)?In\s*\(.*,\s*{name}\b', '\bassert(Not)?Regex\s*\(\s*{name}\b', '\bassert\b.*\bin\s+{name}\b']
+ts = ['\bexpect\s*\(\s*{name}\s*\)\.(not\.)?(toContain|toMatch)\b', '\bassert(\.\w+)?\s*\(\s*!?{name}(\.includes\b|,\s*/)']
+js = ['\bexpect\s*\(\s*{name}\s*\)\.(not\.)?(toContain|toMatch)\b', '\bassert(\.\w+)?\s*\(\s*!?{name}(\.includes\b|,\s*/)']
+rust = ['\bassert!\s*\(\s*!?{name}\.contains\b']
+kotlin = ['\bassert(True|False)?\s*\(.*\b{name}\.contains\s*\(', '\bassert(True|False)?\s*\(.*\bin\s+{name}\b', '\bassert(Not)?Contains\s*\(\s*{name}\b', '\b{name}\s+should(Not)?Contain\b', '\bassertThat\s*\(\s*{name}\s*\)\.(contains|doesNotContain)\b']
+swift = ['\bXCTAssert(True|False)?\s*\(\s*!?{name}\.contains\b', '#(expect|require)\s*\(\s*!?{name}\.contains\b']
+csharp = ['\bAssert\.(Contains|DoesNotContain|Matches|DoesNotMatch)\s*\(.*,\s*{name}\s*[,)]', '\bAssert\.(True|False|IsTrue|IsFalse)\s*\(\s*!?{name}\.Contains\s*\(', '\bStringAssert\.\w+\s*\(.*\b{name}\b', '\bAssert\.That\s*\(\s*{name}\s*,\s*Does\.(Not\.)?(Contain|Match)\b', '\b{name}\.Should\(\)\.(Not)?(Contain|Match)']
+go = ['\bstrings\.Contains\s*\(\s*(string\s*\(\s*)?{name}\b', '\bbytes\.Contains\s*\(\s*{name}\b', '\b(assert|require)\.(Not)?Contains\s*\(\s*\w+\s*,\s*(string\s*\(\s*)?{name}\b']
+[smell.patterns]
+shell = ['(^|[;&|!]\s*|\bif\s+(!\s+)?)grep\s+(-\w+\s+)*-\w*q\w*\s.*\s(?P<read>"?(\$\{?(ROOT|REPO|REPO_ROOT|root|repo_root|here|HERE|SRC)\}?/|[a-z][\w-]*/)[\w./-]+\.(py|rs|ts|js|mjs|cs|go|sh)"?)\s*($|[|;&)])']
+
+[[smell]]
+id = "system-start-in-test"
+summary = "A test builds or starts a whole system."
+message = "Test the function directly with small inputs. If the system itself is under test, put it in the large set (daily, and before a deploy, backup or access change) and say so in the reason."
+severity = "warn"
+[smell.patterns]
+shell = ['^\s*(docker\s+(run|build)|docker[ -]compose\s.*\bup\b|cargo\s+(build|run)|dotnet\s+(build|run|publish)|npm\s+(run\s+build|start)|ng\s+(build|serve))\b']
+python = ['\b(run|Popen|check_call|check_output|call)\s*\(\s*\[\s*["\x27](docker|cargo|dotnet|npm|ng|chromium)["\x27]']
+ts = ['\b(spawn|spawnSync|execFile|execFileSync)\s*\(\s*["\x27`](docker|cargo|dotnet|npm|ng)["\x27`]']
+js = ['\b(spawn|spawnSync|execFile|execFileSync)\s*\(\s*["\x27`](docker|cargo|dotnet|npm|ng)["\x27`]']
+rust = ['\bCommand::new\s*\(\s*"(docker|cargo|dotnet|npm)"']
+csharp = ['\bProcess\.Start\s*\(\s*"(docker|dotnet|npm)"']
+
+[[smell]]
+id = "program-for-function"
+summary = "A test starts an interpreter on a script to check it."
+message = "Import the module and call the function: a call takes milliseconds, a process tens to hundreds. Keep one test of the command line itself."
+severity = "warn"
+[smell.patterns]
+python = ['\b(run|Popen|check_call|check_output|call)\s*\(\s*\[\s*sys\.executable\s*,\s*[^"\x27\s]']
+ts = ['\b(spawn|spawnSync|execFile|execFileSync)\s*\(\s*(process\.execPath|["\x27`](node|bun|python3?)["\x27`])\s*,\s*\[\s*[^"\x27\s-]']
+js = ['\b(spawn|spawnSync|execFile|execFileSync)\s*\(\s*(process\.execPath|["\x27`](node|bun|python3?)["\x27`])\s*,\s*\[\s*[^"\x27\s-]']

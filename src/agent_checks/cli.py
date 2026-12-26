@@ -9,10 +9,11 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import __version__, candidates, change_record, diffcover, gitdiff, install, record
+from . import __version__, candidates, change_record, diffcover, gitdiff, install, record, testsmells
 from . import rules as R
 from .engine import Checker, Config, Finding, Result
 
@@ -37,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--all", action="store_true", help="every line of every tracked file (audit, not a gate)")
     c.add_argument("--format", choices=["text", "json", "github"], default="text")
     c.add_argument("--timing", action="store_true", help="print timings to stderr")
+    c.add_argument("--tests-only", action="store_true", help="only what a new test must not do (data/test-smells.toml); needs no other tool")
     c.add_argument("paths", nargs="*", help="limit to these paths")
 
     d = sub.add_parser("diffcover", help="fail when too few of the executable lines a change adds are run by tests")
@@ -51,7 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("file", help="the Statement, as JSON")
     v.add_argument("--format", choices=["text", "github"], default="text")
 
-    cr = sub.add_parser("change-record", help="fail unless a pull request body carries Spec, Claim, Checks, Scope, Risk and Agent, and the change stays in Scope")
+    cr = sub.add_parser(
+        "change-record", help="fail unless a pull request body carries Spec, Claim, Checks, Scope, Risk and Agent, and the change stays in Scope"
+    )
     cr.add_argument("-C", dest="dir", default=".", help="run in this directory")
     cr.add_argument("--body", metavar="FILE", help="the PR body as a file ('-' for stdin); default: the pull_request body in $GITHUB_EVENT_PATH")
     cr.add_argument("--base", metavar="REF", help="check changed files against Scope, diffing merge-base(REF, HEAD); 'auto' picks the PR base in CI")
@@ -68,6 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("rules", help="list the rules")
     r.add_argument("--markdown", action="store_true")
+    r.add_argument("--tests-json", action="store_true", help="the test smells with their patterns, for a tool that advises before a test is written")
 
     b = sub.add_parser("bench", help="time the check over the last N commits of a repo")
     b.add_argument("-C", dest="dir", default=".")
@@ -146,8 +151,11 @@ def resolve_base(root: Path, base: str) -> str:
     return head or "HEAD~1"
 
 
-def run_check(root: Path, changes: list[gitdiff.FileChange]) -> Result:
+def run_check(root: Path, changes: list[gitdiff.FileChange], tests_only: bool = False) -> Result:
     cfg = Config.load(root)
+    if tests_only:
+        cfg.disable |= set(R.BY_ID) - {m.id for m in testsmells.smells()} - {"allow-without-reason"}
+        cfg.linters = set()
     return Checker(root, cfg, scope=gitdiff.scope_globs(root)).run(changes)
 
 
@@ -160,7 +168,7 @@ def cmd_check(a) -> int:
     changes, tmp = collect(root, a)
     t1 = time.perf_counter()
     try:
-        res = run_check(root, changes)
+        res = run_check(root, changes, a.tests_only)
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -307,7 +315,8 @@ def cmd_change_record(a) -> int:
 
 
 def cmd_hook(a) -> int:
-    """Claude Code PostToolUse: check the file the tool just wrote. Exit 2 puts stderr in front of the agent."""
+    """Claude Code PostToolUse: check the file the tool just wrote. Exit 2 puts stderr in front of the agent; with
+    warnings only, the advice goes back as additionalContext, since Claude Code shows nothing else from a hook that passed."""
     try:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError:
@@ -332,11 +341,24 @@ def cmd_hook(a) -> int:
         return 0
     res = run_check(root, gitdiff.worktree(root, None, [rel]))
     if not res.findings:
+        _advise(rel, res.warnings)
         return 0
     sys.stderr.write(
         render_text(res, header=f"agent-checks found problems in lines you just wrote in {rel}. Fix them now, before moving on.", footer=HOOK_FOOTER)
     )
     return 2
+
+
+def _advise(rel: str, warnings: list[Finding]) -> None:
+    """Test smells that only warn, as additionalContext: the one way a hook that passed reaches the agent."""
+    smells = {m.id for m in testsmells.smells()}
+    found = [f for f in warnings if f.rule in smells][:MAX_PER_RULE]
+    if not found:
+        return
+    lines = [f"agent-checks advice on lines you just wrote in {rel} (not refused):"]
+    lines += [f"{rid}: {R.BY_ID[rid].message}" for rid in dict.fromkeys(f.rule for f in found)]
+    lines += [f"  {f.path}:{f.line}  {f.rule}  | {f.text.strip()[:140]}" for f in found]
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(lines)}}))
 
 
 def _ignored(root: Path, rel: str) -> bool:
@@ -351,6 +373,9 @@ def cmd_install(a) -> int:
 
 
 def cmd_rules(a) -> int:
+    if a.tests_json:
+        print(json.dumps([asdict(m) for m in testsmells.smells()], indent=1))
+        return 0
     if a.markdown:
         print("| Rule | Catches | Scope | Allow marker |\n|---|---|---|---|")
         for r in R.RULES:
