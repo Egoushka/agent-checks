@@ -1,6 +1,13 @@
 # Changelog
 
 
+## v1.1.3 (2026-12-26)
+
+### Fixes
+- **version:** State the version once, in pyproject.toml
+
+
+
 ## v1.1.2 (2026-12-26)
 
 ### Fixes
