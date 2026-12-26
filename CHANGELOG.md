@@ -1,6 +1,13 @@
 # Changelog
 
 
+## v1.1.1 (2026-12-26)
+
+### Fixes
+- **test-smells:** See indented shell and Go-copy source tests, fall back to the config on origin/main
+
+
+
 ## v1.1.0 (2026-12-26)
 
 ### Features
