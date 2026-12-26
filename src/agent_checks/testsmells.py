@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -31,6 +32,12 @@ RUNNER = re.compile(
 )
 COMMENT = ("#", "//", "/*", "*")
 DECLARES = re.compile(r"\b(?:class|func|fun|fn|object|interface|struct|record|enum|trait|protocol|actor|type|mod)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)")
+INTERP = re.compile(r"\$\{?([A-Za-z_]\w*)|\{([A-Za-z_]\w*)[.}]")
+OPERAND = re.compile(r"(?<![\w.])[A-Za-z_]\w*(?:\.\w+)*")
+# What a bare file name may hang under and still be a file of this repo: the repo's root, or the test file's own place.
+ROOTS = {"root", "repo", "repo_root", "reporoot", "top", "here", "src", "__dirname", "__file__"}  # compared in lower case
+WORDS = {"await", "new", "try", "return", "import"}
+CD = re.compile(r"(?:^|[;&|]\s*)(cd)\s")
 # Languages where a test reaches a file's code by name, with no line that names the file.
 BY_NAME = {"kotlin": (".kt", ".java"), "java": (".kt", ".java"), "swift": (".swift",), "csharp": (".cs",), "go": (".go",), "rust": (".rs",)}
 
@@ -237,10 +244,11 @@ def scan(lines: list[str], added: list[int], lang: str, is_test: bool, repo: Rep
         if smell.unless_file and _rx(smell.unless_file).search(whole):
             continue
         pats = [_rx(p) for p in smell.patterns.get(lang, [])]
-        scratch = _scratch(smell, lines)
+        scratch = _scratch(smell, lines, lang)
         names = _names(smell, lines, spans, lang, scratch)
         asserts = [(x, _rx(p.replace("{name}", re.escape(x)))) for x in names for p in smell.asserts.get(lang, [])]
         reading = _read_lines(smell, lines, lang) if smell.repo_source else set()
+        touched: dict[str, bool] = {}
         for n in todo:
             text = lines[n - 1]
             if smell.unless and _rx(smell.unless).search(text):
@@ -254,35 +262,61 @@ def scan(lines: list[str], added: list[int], lang: str, is_test: bool, repo: Rep
             read = []
             if hit:
                 named = m.groupdict().get("read") or text
-                if not (scratch and scratch.search(named)):
+                if not scratch(named):
                     read.append((named, not smell.asserting or bool(_rx(smell.asserting).search(text))))
             for x, p in asserts:
-                if (a := p.search(text)) and not _inside(spans[n - 1], a.start()) and (k := _bound(lines, n, x)) in names[x]:
+                if x in text and (a := p.search(text)) and not _inside(spans[n - 1], a.start()) and (k := _bound(lines, n, x)) in names[x]:
                     read.append((names[x][k], True))
             if not read:
                 continue
-            sure = not smell.repo_source or any(ok and _only_read(named, lines, spans, lang, reading, repo, scratch) for named, ok in read)
+            sure = not smell.repo_source or any(ok and _only_read(named, lines, spans, lang, reading, repo, smell, touched, n) for named, ok in read)
             out.append((smell.id, n, sure))
     return out
 
 
-def _scratch(smell: Smell, lines: list[str]) -> re.Pattern[str] | None:
-    """What marks a read as made or sample text: the definition's places, and the names this file assigns from one."""
+def _code(named: str) -> str:
+    """The code of a read: each string literal gives way to the names it interpolates."""
+    return LITERAL.sub(lambda m: " ".join(f"${a or b}" for a, b in INTERP.findall(m.group(1))), named)
+
+
+def _scratch(smell: Smell, lines: list[str], lang: str) -> Callable[[str], bool]:
+    """Whether a read is of made or sample text: it names one of the definition's places, or a name this file assigns from one."""
     if not smell.unless_read:
-        return None
+        return lambda named: False
     place = _rx(smell.unless_read)
     made = sorted({a.group(1) for text in lines for a in ASSIGN.finditer(text) if place.search(a.group(2))})
-    return _rx(rf"{smell.unless_read}|\b(?:{'|'.join(made)})\b") if made else place
+    if not made:
+        return lambda named: bool(place.search(named))
+    # A name counts as code, never as a folder in a path: `src = tmp_path / "a"` says nothing about "src/app.py". A shell uses one as $name.
+    held = _rx((r"\$\{?" if lang == "shell" else r"(?<![\w.])(?:(?:self|this|cls)\.)?\$?") + rf"(?:{'|'.join(made)})\b")
+    return lambda named: bool(place.search(named) or held.search(named if lang == "shell" else _code(named)))
 
 
-def _names(smell: Smell, lines: list[str], spans: list[list[tuple[int, int]]], lang: str, scratch: re.Pattern[str] | None) -> dict[str, dict[int, str]]:
+def _anchored(named: str) -> bool:
+    """A bare file name is this repo's only when nothing but a root stands before it: `join(dir, "a.ts")` may be what a test made."""
+    if "/" in _path(named):
+        return True  # a folder of the repo is spelled out
+    value = named[named.find("=") + 1 :]
+    file = next((m for m in LITERAL.finditer(value) if SOURCE.search(m.group(1))), None)
+    before, literal = (value[: file.start()], file.group(1)) if file else ("", value.strip().strip("\"'"))
+    if any((a or b).lower() not in ROOTS for a, b in INTERP.findall(literal)):
+        return False
+    for m in OPERAND.finditer(LITERAL.sub(" ", before)):
+        head = m.group(0).split(".")[0]
+        follows = LITERAL.sub(" ", before)[m.end() :].lstrip()[:1]
+        if follows not in ("(", ":") and head.lower() not in ROOTS and head not in WORDS and head != "_":
+            return False
+    return True
+
+
+def _names(smell: Smell, lines: list[str], spans: list[list[tuple[int, int]]], lang: str, scratch: Callable[[str], bool]) -> dict[str, dict[int, str]]:
     """{name: {line that binds it to the text of a source file: what follows the name there}}."""
     found: dict[str, dict[int, str]] = {}
     for p in smell.reads.get(lang, []):
         for k, text in enumerate(lines, 1):
             if (m := _rx(p).search(text)) and not _inside(spans[k - 1], m.start()):
                 named = text[m.end("name") :]
-                if not (scratch and scratch.search(named)):
+                if not scratch(named):
                     found.setdefault(m.group("name"), {})[k] = named
     return found
 
@@ -322,26 +356,52 @@ def _runs(name: str, lines: list[str], lang: str, reading: set[int]) -> bool:
     return False
 
 
-def _only_read(
-    named: str, lines: list[str], spans: list[list[tuple[int, int]]], lang: str, reading: set[int], repo: Repo | None, scratch: re.Pattern[str] | None
-) -> bool:
-    """The read names a source file of this repo, and the test neither runs, imports nor calls into it."""
-    path = _path(named)
-    if not (repo and path):
+def _touches(target: str, lines: list[str], spans: list[list[tuple[int, int]]], lang: str, reading: set[int], repo: Repo) -> bool:
+    """The test runs or imports `target`, or calls what it declares."""
+    if _runs(Path(target).name, lines, lang, reading):
+        return True
+    if Path(target).suffix not in BY_NAME.get(lang, ()):
         return False
-    targets = [t for t in repo.find(path) if not (scratch and scratch.search(t))]
+    declared = sorted({m.group(1) for m in DECLARES.finditer(repo.read(target))})
+    if not declared:
+        return False
+    calls = _rx(rf"\b(?:{'|'.join(declared)})\s*(?:\(|\.|::|<|\{{)")
+    return any(
+        k not in reading and not text.lstrip().startswith(COMMENT) and any(not _inside(spans[k - 1], m.start()) for m in calls.finditer(text))
+        for k, text in enumerate(lines, 1)
+    )
+
+
+def _left_for(lines: list[str], place: re.Pattern[str]) -> bool:
+    """One of these shell lines moves the script itself into a scratch place: a `cd` inside `(...)` or `$(...)` ends with it."""
+    return any(place.search(text) and any(text.count("(", 0, m.start(1)) <= text.count(")", 0, m.start(1)) for m in CD.finditer(text)) for text in lines)
+
+
+def _only_read(
+    named: str,
+    lines: list[str],
+    spans: list[list[tuple[int, int]]],
+    lang: str,
+    reading: set[int],
+    repo: Repo | None,
+    smell: Smell,
+    touched: dict[str, bool],
+    n: int,
+) -> bool:
+    """The read names a source file of this repo, and the test neither runs, imports nor calls into it. `touched` keeps each file's answer."""
+    path = _path(named)
+    if not (repo and path and _anchored(named)):
+        return False
+    place = _rx(smell.unless_read) if smell.unless_read else None
+    # After `cd` into a scratch place, a relative path is a file the test made there.
+    if lang == "shell" and place and not named.lstrip("\"'").startswith("$") and _left_for(lines[:n], place):
+        return False
+    targets = [t for t in repo.find(path) if not (place and place.search(t))]
     for target in targets:
-        if _runs(Path(target).name, lines, lang, reading):
+        if target not in touched:
+            touched[target] = _touches(target, lines, spans, lang, reading, repo)
+        if touched[target]:
             return False
-        if Path(target).suffix not in BY_NAME.get(lang, ()):
-            continue
-        declared = sorted({m.group(1) for m in DECLARES.finditer(repo.read(target))})
-        if not declared:
-            continue
-        calls = _rx(rf"\b(?:{'|'.join(declared)})\s*(?:\(|\.|::|<|\{{)")
-        for k, text in enumerate(lines, 1):
-            if k not in reading and not text.lstrip().startswith(COMMENT) and any(not _inside(spans[k - 1], m.start()) for m in calls.finditer(text)):
-                return False
     return bool(targets)
 
 

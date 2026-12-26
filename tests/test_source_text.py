@@ -68,6 +68,19 @@ REFUSED = [
     ("src/x.test.ts", "test('a.ts keeps retry', () => {\n  const src = readFileSync('src/a.ts', 'utf8')\n  expect(src).toContain('retry')\n})\n"),
 ]
 
+# A name one test assigns from a scratch place is not the folder of the same name in another test's path.
+REFUSED.append(
+    (
+        "tests/test_two.py",
+        "def test_b(tmp_path):\n    src = tmp_path / 'a.txt'\n\n\ndef test_a():\n    body = open('src/gen.py').read()\n    assert 'retry' in body\n",
+    )
+)
+
+# A `cd` into a scratch place moves only the lines below it, and not out of a subshell.
+REFUSED.append(sh('(cd "$tmp" && git init -q)\ngrep -q "retry" hooks/pre-push.sh || fail "x"\n'))
+REFUSED.append(sh('out=$(cd "$tmp" && ls)\ngrep -q "retry" hooks/pre-push.sh || fail "x"\n'))
+REFUSED.append(sh('grep -q "retry" hooks/pre-push.sh || fail "x"\ncd "$TMP"\n'))
+
 # Made or sample text: what the code wrote, or a file kept for the test. Nothing to say about these.
 MADE = [
     py('(FIXTURES / "sample.py").read_text()'),
@@ -90,6 +103,13 @@ MADE = [
     ("tests/a.rs", '#[test]\nfn a() {\n    let src = include_str!("fixtures/sample.rs");\n    assert!(src.contains("retry"));\n}\n'),
     sh('grep -q "PATH" out/env.sh\n'),
     sh('root=$(mktemp -d)\ngrep -q "retry" "$root/hooks/pre-push.sh"\n'),
+    # A made folder held on the test's own object.
+    py('open(os.path.join(self.d, "tools", "ship.py")).read()', first="self.d = tempfile.mkdtemp()\n"),
+    ts("readFileSync(join(this.dir, 'src', 'a.ts'), 'utf8')", first="this.dir = mkdtempSync('x-')\n"),
+    (
+        "app/src/test/kotlin/YTest.kt",
+        'val work = 0\nfun a() {\n    this.work = createTempDirectory()\n    val src = File(this.work, "src/Gen.kt").readText()\n    assertTrue(src.contains("retry"))\n}\n',
+    ),
 ]
 
 # Looks like it, but one of the three cannot be shown.
@@ -104,6 +124,13 @@ UNSURE = [
     sh('S="$ROOT/deploy.sh"\n"$S" --dry-run\ngrep -q "restart" "$ROOT/deploy.sh"\n'),
     sh('. "$ROOT/deploy.sh"\ngrep -q "restart" "$ROOT/deploy.sh"\n'),
     py("open('ship.py').read()", first="subprocess.run(\n    [sys.executable,\n     'ship.py'])\n"),
+    # A bare file name under a folder the test chose may be what the code wrote there.
+    ts("readFileSync(`${dir}/a.ts`, 'utf8')", first="const dir = codemod()\n"),
+    ts("readFileSync(join(dir, 'a.ts'), 'utf8')", first="const dir = makeProject()\n"),
+    kt('File(dir, "Gen.kt").readText()'),
+    py('open(Path(project) / "gen.py").read()'),
+    cs('File.ReadAllText(Path.Combine(ws.Root, "Gen.cs"))'),
+    sh('cd "$(mktemp -d)"\ngrep -q "retry" hooks/pre-push.sh\n'),
 ]
 
 
