@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import __version__, gitdiff
+from . import gitdiff
 
 CONFIG = """\
 # agent-checks: rules that fail with a message written to the coding agent.
@@ -152,6 +152,8 @@ def render(root: Path) -> str:
 
 
 def install(target: Path, force: bool = False, dry_run: bool = False, files_only: bool = False) -> int:
+    from . import __version__
+
     root = gitdiff.toplevel(target)
     if root is None:
         print(f"agent-checks: {target} is not a git repository")

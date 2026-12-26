@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import __version__, candidates, change_record, diffcover, gitdiff, install, record, testsmells
+from . import candidates, change_record, diffcover, gitdiff, install, record, testsmells
 from . import rules as R
 from .engine import HOOK_TOOL_TIMEOUT_S, Checker, Config, Finding, Result
 
@@ -22,9 +22,22 @@ FOOTER = "Fix each one at its cause, then run the same command again. Do not byp
 HOOK_FOOTER = "Fix each one at its cause in your next edit. Do not weaken the rule or move the code elsewhere to get past it."
 
 
+class _Version(argparse.Action):
+    """argparse's `version` action, asking for the version only when --version is given."""
+
+    def __init__(self, option_strings, dest, **kwargs):
+        super().__init__(option_strings, argparse.SUPPRESS, nargs=0, default=argparse.SUPPRESS, help="show program's version number and exit")
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from . import __version__
+
+        print(f"agent-checks {__version__}")
+        parser.exit()
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="agent-checks", description=__doc__)
-    ap.add_argument("--version", action="version", version=f"agent-checks {__version__}")
+    ap.add_argument("--version", action=_Version)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("check", help="check the lines a change adds")
@@ -183,6 +196,8 @@ def cmd_check(a) -> int:
 
 def emit(res: Result, fmt: str, out) -> None:
     if fmt == "json":
+        from . import __version__
+
         json.dump(
             {
                 "version": __version__,
