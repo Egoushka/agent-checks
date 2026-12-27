@@ -1,6 +1,7 @@
-# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+# README system (Egoushka/ci readme-kit): the welcome picture's text, the promise line and the demo come from this file.
 name = "agent-checks"
-promise = "Check only the lines a change adds for what coding agents get wrong, and fail with a message that tells the agent what to fix."
+promise = "Check only the lines a coding agent just added for the shortcuts agents take, and tell it what to fix."
+welcome = "agent-checks: a school exercise book in which red pen marks a skipped test and a swallowed error. Only the lines added today are marked."
 kind = "tool"
 tags = ["Python 3.11+", "CLI", "GitHub Action", "Claude Code hook"]
 # Lines of the same real run (docs/demo.md), cut to the outcome; the demo card below quotes it in full.
