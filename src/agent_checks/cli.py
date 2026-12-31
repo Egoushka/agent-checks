@@ -491,7 +491,11 @@ def cmd_candidates(a) -> int:
     merged = {rid: candidates.RuleReplay(rid) for rid in ids}
     commits = 0
     for d in a.dirs:
-        root = gitdiff.toplevel(Path(d))
+        path = Path(d)
+        if not path.is_dir():
+            print(f"agent-checks: candidates: {d} is not a directory", file=sys.stderr)
+            return 3
+        root = gitdiff.toplevel(path)
         if root is None:
             print(f"agent-checks: candidates: {d} is not inside a git repository", file=sys.stderr)
             return 3

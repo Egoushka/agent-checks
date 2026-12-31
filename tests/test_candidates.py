@@ -77,6 +77,20 @@ def test_candidates_rejects_an_empty_rule_dir(tmp_path, repo, capsys):
     assert code == 3
 
 
+def test_candidates_rejects_a_file_as_a_repository(tmp_path, capsys):
+    rule_dir = tmp_path / "candidates"
+    rule_dir.mkdir()
+    (rule_dir / "no-match.yml").write_text(NO_MATCH)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("hello")
+
+    code = cli.main(["candidates", str(rule_dir), str(notes)])
+    captured = capsys.readouterr()
+    assert code == 3
+    assert captured.out == ""
+    assert captured.err.splitlines() == [f"agent-checks: candidates: {notes} is not a directory"]
+
+
 def test_candidates_fails_without_ast_grep(tmp_path, repo, capsys, monkeypatch):
     monkeypatch.setattr(candidates, "tool", lambda name: None)
 
