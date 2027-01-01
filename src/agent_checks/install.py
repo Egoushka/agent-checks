@@ -213,5 +213,7 @@ def install(target: Path, force: bool = False, dry_run: bool = False, files_only
     if p.returncode != 0:
         print(p.stdout + p.stderr)
         return p.returncode
+    if "run: betterleaks " in lefthook_yml.read_text() and not shutil.which("betterleaks"):
+        print("agent-checks: betterleaks is not installed. All commits will fail until you install it and put it on PATH.")
     print("done: commit hooks active. Agents get the same checks via the Claude Code hook and `agent-checks check --base auto` in CI.")
     return 0
