@@ -1,5 +1,6 @@
 import io
 import json
+import shutil
 import sys
 
 from agent_checks import cli
@@ -86,6 +87,29 @@ def test_install_files_only_leaves_hooks_alone(repo):
     assert "\n\n\n" not in text
     assert "Egoushka/agent-checks@v" in (repo.root / ".github/workflows/agent-checks.yml").read_text()
     assert repo.git("config", "--local", "--get", "core.hooksPath").strip() == ".githooks"
+
+
+def test_install_warns_when_betterleaks_is_missing(repo, tmp_path_factory, monkeypatch, capsys):
+    tools = tmp_path_factory.mktemp("bin")
+    (tools / "git").symlink_to(shutil.which("git"))
+    lefthook = tools / "lefthook"
+    lefthook.write_text('#!/bin/sh\ntest "$1" = install\n')
+    lefthook.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
+
+    assert cli.main(["install", str(repo.root)]) == 0
+    assert "betterleaks git --staged" in (repo.root / "lefthook.yml").read_text()
+    warning = capsys.readouterr().out
+    assert "betterleaks is not installed" in warning
+    assert "commits will fail" in warning
+
+    repo.write("lefthook.yml", "pre-commit:\n  jobs:\n    - run: agent-checks check --staged\n")
+    assert cli.main(["install", str(repo.root)]) == 0
+    assert "commits will fail" not in capsys.readouterr().out
+
+    (tools / "betterleaks").symlink_to(lefthook)
+    assert cli.main(["install", str(repo.root), "--force"]) == 0
+    assert "commits will fail" not in capsys.readouterr().out
 
 
 def test_install_writes_betterleaks_and_zizmor(repo):
